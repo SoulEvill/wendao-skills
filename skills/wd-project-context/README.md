@@ -1,0 +1,78 @@
+# WD Project Context
+
+Ask “What conventions apply to the files I changed?” or “Pick up the checkout
+handoff.” The agent loads the matching guidance, reports missing coverage and
+cites the knowledge commit. Ask it to pin a session when several threads need
+the same evidence. An independent review can use that snapshot without the
+author's working note.
+
+## Install
+
+```sh
+npx skills@latest add SoulEvill/wendao-skills --skill wd-project-context --agent cursor claude-code codex -g
+```
+
+Install once per trusted execution environment. Remove `-g` for a project install.
+The reader uses Python 3.9+ and Git. It has no Python package dependencies.
+The optional GitHub adapter requires an authenticated `gh` on the host.
+A host with the earlier `project-context` pilot can keep using it until cutover.
+Choose one installation for that profile to avoid competing instructions.
+
+## Register a checkout
+
+Keep three siblings in a trusted directory. Put the application in `store/`,
+a separate Git checkout with committed notes in `knowledge/`, and this operator
+configuration in `workspace.json`. Replace the sample names and create the
+referenced files before reading. Omit the task mapping if no plan is needed.
+
+```json
+{
+  "version": 1,
+  "project": "example/store",
+  "checkout": "store",
+  "source": {"git": "knowledge", "ref": "refs/heads/main"},
+  "areas": {
+    "project": {"on": ["README.md"], "docs": ["packs/terms.md"]},
+    "checkout": {
+      "on": ["checkout/", "tests/checkout/"],
+      "docs": ["packs/terms.md", "packs/checkout/rules.md"]
+    }
+  },
+  "tasks": {"continue": "work/checkout/plan.md"}
+}
+```
+
+Linked worktrees resolve the main checkout. For other layouts set
+`CONTEXT_WORKSPACE` to a trusted external map for that project. Resolve local
+paths relative to the map. Keep credentials and private content out of the skill.
+Use separate identities and repositories for different audiences. Selection
+controls what goes into the brief. Filesystem and repository permissions
+control who can read the underlying notes.
+
+A plain read uses the `project` area. Changed paths select the union of matching
+areas. A trailing slash matches descendants. Put shared rules in every area
+that needs them. Unmatched paths return a gap. The tool reads committed content
+only and never pulls from a remote automatically. Keep stable guidance in
+`packs/` and short-lived assignments in `work/`. Use Git review to update shared
+rules. Unmap a closed assignment and start a new session after a map change.
+
+## Try a handoff
+
+1. Ask “Pin the current handoff as checkout-17 and summarize the plan.”
+2. In a fresh thread ask “Review the change to checkout/cart.py using checkout-17 shared guidance.” Supply the actual diff or commit separately.
+3. Check that both cite the same knowledge revision and only the first includes the plan.
+
+The host stores a small receipt in `.local/sessions/` beside the map. It pins
+the map fingerprint and knowledge commit. A map change stops a replay. A
+session does not copy a conversation or freeze the application code.
+
+For a diagnostic from the product checkout, set `SKILL` to the installed skill
+directory and run the following commands. The agent normally handles these.
+
+```sh
+uv run --offline --no-project --no-python-downloads --script "$SKILL/scripts/brief.py" --help
+python3 -I -B "$SKILL/scripts/brief.py" --changed checkout/cart.py --check
+```
+
+The diagnostic reads the selected documents and hides their bodies in the
+output. It does not test whether the model follows the rules.

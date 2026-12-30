@@ -1,0 +1,39 @@
+# WD Meta Skill Loop
+
+Record feedback when you ask, review a proposed improvement and keep a local
+history of the versions you approve.
+
+## Install
+
+```sh
+npx skills@latest add SoulEvill/wendao-skills --skill wd-meta-skill-loop --agent cursor claude-code codex -g
+```
+
+Install independently of the other catalog skills. The bundled script needs
+Bash 3.2+ and Git. Node.js and npm support the skills CLI and upstream tracking.
+Use the default linked installation so the tools work on the same files.
+
+## Use
+
+- “Log feedback on wd-pr-review. The summary buried the blocking issue.”
+- “Show open feedback for wd-pr-review.”
+- “Propose a refinement and wait for my approval.”
+- “What changed in v2?” or “Undo that change.”
+
+Only explicitly requested feedback is recorded. Keep `~/.meta-skill-loop/`
+private. Its contents can include conversation copies. Use separate homes
+for unrelated personal and work accounts. Review the exact text before
+sending anything upstream. Avoid logging private data on a shared host.
+
+## Moving from the standalone skill
+
+This package carries the [standalone implementation](https://github.com/SoulEvill/meta-skill-loop/tree/1b5f7869130e387b1cc0f400e44e57b454be02f8)
+and keeps its existing data format. In the same profile, ask the new skill to
+initialize its launcher and show status. Check your existing feedback and
+versions before retiring an old installation. Initialization keeps the data
+directory in place. It does not import history from another host or rename
+managed skills. Avoid using two launchers against one profile.
+
+For diagnostics run `bash scripts/msl --help` from this skill's directory.
+Run `bash scripts/msl init` there to rebind the launcher after an installation
+change. Do not delete your feedback directory during an upgrade.

@@ -30,7 +30,9 @@ check_install() (
     # Cursor and Codex share .agents; Claude Code has a separate discovery path.
     for destination in ".agents/skills/$name" ".claude/skills/$name"; do
       test -f "$destination/SKILL.md"
-      diff -r "$source_directory" "$destination"
+      # Local tests can create ignored caches alongside Python sources.
+      test -z "$(find -L "$destination" -name __pycache__ -print)"
+      diff -r -x __pycache__ "$source_directory" "$destination"
     done
     count=$((count + 1))
   done < "$project/skills.tsv"
