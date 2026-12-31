@@ -125,20 +125,36 @@ ensure_ws() { [ -f "$MSL_HOME/workspace.yaml" ] || cmd_init >/dev/null; }
 # One msl command at a time: two sessions (or a keep and a diff) must never interleave
 # on the same files. A lock left behind by a process that no longer runs is cleared.
 lock_workspace() {
-  local d="$MSL_HOME/lock" n=0 pid
+  local d="$MSL_HOME/lock" n=0 pid="" marker
   mkdir -p "$MSL_HOME"
   until mkdir "$d" 2>/dev/null; do
-    pid="$(cat "$d/pid" 2>/dev/null || true)"
-    if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then rm -rf "$d"; continue; fi
+    # The holder can change between observing a dead PID and cleaning it up.
+    # Only the waiter that removed that exact marker may release the directory.
+    for marker in "$d"/owner.* "$d/pid"; do
+      [ -f "$marker" ] || continue
+      if [ "$marker" = "$d/pid" ]; then
+        pid="$(cat "$marker" 2>/dev/null || true)"  # legacy lock
+      else
+        pid="${marker##*.}"
+      fi
+      case "$pid" in ''|*[!0-9]*) continue ;; esac
+      if ! kill -0 "$pid" 2>/dev/null && rm "$marker" 2>/dev/null; then
+        rmdir "$d" 2>/dev/null || true
+      fi
+    done
     n=$((n + 1))
     [ "$n" -lt 600 ] || die "another msl command has been running for a minute (pid ${pid:-?}); try again when it's done"
     sleep 0.1
   done
-  echo "$$" > "$d/pid"
+  : > "$d/owner.$$"
   trap unlock_workspace EXIT
 }
 
-unlock_workspace() { rm -rf "$MSL_HOME/lock"; }
+unlock_workspace() {
+  if rm "$MSL_HOME/lock/owner.$$" 2>/dev/null; then
+    rmdir "$MSL_HOME/lock" 2>/dev/null || true
+  fi
+}
 
 new_ws_id() {
   local id=""

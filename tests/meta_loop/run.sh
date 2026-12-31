@@ -503,11 +503,18 @@ has "a stale lock doesn't block" "$(state_of tooling)" "clean"
 check "and the lock is released after each command" test ! -e "$HOME/.meta-skill-loop/lock"
 
 # Feedback ids are unique across skills, even when logged at the same moment.
+check "stale cleanup preserves a successor's lock" "$SH" "$REPO/tests/meta_loop/locking.sh"
+before_count="$(find "$HOME/.meta-skill-loop/skills" -name 'fb-*.md' | wc -l)"
+writers=()
 for i in 1 2 3 4 5 6; do
-  ( echo x | msl feedback add tooling -t "a$i" >/dev/null 2>&1 ) &
-  ( echo x | msl feedback add linked -t "b$i" >/dev/null 2>&1 ) &
+  ( echo x | msl feedback add tooling -t "a$i" >/dev/null ) &
+  writers+=("$!")
+  ( echo x | msl feedback add linked -t "b$i" >/dev/null ) &
+  writers+=("$!")
 done
-wait
+for writer in "${writers[@]}"; do wait "$writer"; done
+after_count="$(find "$HOME/.meta-skill-loop/skills" -name 'fb-*.md' | wc -l)"
+check "every parallel record is retained" test "$((after_count - before_count))" -eq 12
 check "parallel feedback on two skills gets distinct ids" test -z "$(find "$HOME/.meta-skill-loop/skills" -name 'fb-*.md' | sed 's#.*/##' | sort | uniq -d)"
 
 # The skills CLI lock speaks only for folders the CLI installed.
