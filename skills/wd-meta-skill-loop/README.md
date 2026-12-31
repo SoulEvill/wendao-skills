@@ -30,6 +30,13 @@ private. Its contents can include conversation copies. Use separate homes
 for unrelated personal and work accounts. Review the exact text before
 sending anything upstream. Avoid logging private data on a shared host.
 
+Use one version of the tool and a private local workspace per execution
+identity. Keep the workspace on a filesystem that supports exclusive file
+creation and hard links. Feedback IDs have small, empty reservation files in
+`feedback-ids/`. An interrupted write can leave a gap. Keep the reservations
+with the workspace. If a lock times out, confirm all writers have stopped
+before an operator investigates. Do not share a live workspace across hosts.
+
 ## Moving from the standalone skill
 
 This package carries the [standalone implementation](https://github.com/SoulEvill/meta-skill-loop/tree/1b5f7869130e387b1cc0f400e44e57b454be02f8)

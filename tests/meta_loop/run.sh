@@ -503,7 +503,15 @@ has "a stale lock doesn't block" "$(state_of tooling)" "clean"
 check "and the lock is released after each command" test ! -e "$HOME/.meta-skill-loop/lock"
 
 # Feedback ids are unique across skills, even when logged at the same moment.
-check "stale cleanup preserves a successor's lock" "$SH" "$REPO/tests/meta_loop/locking.sh"
+check "workspace lock excludes overlapping writers and protects successors" "$SH" "$REPO/tests/meta_loop/locking.sh"
+mkdir "$HOME/.meta-skill-loop/lock"
+: > "$HOME/.meta-skill-loop/lock/held"
+: > "$HOME/.meta-skill-loop/lock/owner.999999"
+has "an orphaned owner marker is reclaimed" "$(state_of tooling)" "clean"
+# A concurrent writer has claimed the next ID but has not yet published its entry.
+reserved="$(printf 'fb-%s-%03d' "$(awk '/^id: /{print $2}' "$HOME/.meta-skill-loop/workspace.yaml")" "$((10#${tfid##*-}+1))")"
+mkdir -p "$HOME/.meta-skill-loop/feedback-ids"
+: > "$HOME/.meta-skill-loop/feedback-ids/$reserved"
 before_count="$(find "$HOME/.meta-skill-loop/skills" -name 'fb-*.md' | wc -l)"
 writers=()
 for i in 1 2 3 4 5 6; do
@@ -514,6 +522,7 @@ for i in 1 2 3 4 5 6; do
 done
 for writer in "${writers[@]}"; do wait "$writer"; done
 after_count="$(find "$HOME/.meta-skill-loop/skills" -name 'fb-*.md' | wc -l)"
+check "unpublished reservations are never reused" test -z "$(find "$HOME/.meta-skill-loop/skills" -name "$reserved.md")"
 check "every parallel record is retained" test "$((after_count - before_count))" -eq 12
 check "parallel feedback on two skills gets distinct ids" test -z "$(find "$HOME/.meta-skill-loop/skills" -name 'fb-*.md' | sed 's#.*/##' | sort | uniq -d)"
 

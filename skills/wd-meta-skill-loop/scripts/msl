@@ -127,7 +127,9 @@ ensure_ws() { [ -f "$MSL_HOME/workspace.yaml" ] || cmd_init >/dev/null; }
 lock_workspace() {
   local d="$MSL_HOME/lock" n=0 pid="" marker
   mkdir -p "$MSL_HOME"
-  until mkdir "$d" 2>/dev/null; do
+  # Some mkdir implementations can report success to two racing callers.
+  # Bash noclobber on a regular file decides which one actually owns the lock.
+  until mkdir "$d" 2>/dev/null && (set -C; : > "$d/held") 2>/dev/null; do
     # The holder can change between observing a dead PID and cleaning it up.
     # Only the waiter that removed that exact marker may release the directory.
     for marker in "$d"/owner.* "$d/pid"; do
@@ -139,11 +141,12 @@ lock_workspace() {
       fi
       case "$pid" in ''|*[!0-9]*) continue ;; esac
       if ! kill -0 "$pid" 2>/dev/null && rm "$marker" 2>/dev/null; then
+        rm -f "$d/held"
         rmdir "$d" 2>/dev/null || true
       fi
     done
     n=$((n + 1))
-    [ "$n" -lt 600 ] || die "another msl command has been running for a minute (pid ${pid:-?}); try again when it's done"
+    [ "$n" -lt 600 ] || die "timed out waiting for $d (pid ${pid:-?}). Check for an active writer before recovery"
     sleep 0.1
   done
   : > "$d/owner.$$"
@@ -152,6 +155,7 @@ lock_workspace() {
 
 unlock_workspace() {
   if rm "$MSL_HOME/lock/owner.$$" 2>/dev/null; then
+    rm -f "$MSL_HOME/lock/held"
     rmdir "$MSL_HOME/lock" 2>/dev/null || true
   fi
 }
@@ -484,6 +488,24 @@ next_fb_seq() {
   max="$(find "$MSL_HOME/skills" "$MSL_HOME/archive" -name "fb-$wid-*.md" 2>/dev/null \
     | sed "s/.*fb-$wid-0*\([0-9][0-9]*\)\.md\$/\1/" | grep -E '^[0-9]+$' | sort -n | tail -n 1 || true)"
   echo $(( ${max:-0} + 1 ))
+}
+
+reserve_feedback_id() {
+  local wid seq id claims="$MSL_HOME/feedback-ids"
+  mkdir -p "$claims" || return 1
+  wid="$(ws_id)" || return 1
+  seq="$(next_fb_seq)" || return 1
+  # A workspace-wide exclusive create is the allocation point. Never recycle
+  # a claim after a crash between reservation and publication.
+  while :; do
+    id="$(printf 'fb-%s-%03d' "$wid" "$seq")"
+    if (set -C; : > "$claims/$id") 2>/dev/null; then
+      printf '%s\n' "$id"
+      return 0
+    fi
+    [ -f "$claims/$id" ] || die "could not reserve feedback id in $claims"
+    seq=$((seq + 1))
+  done
 }
 
 feedback_files() { # name -> the skill's entries
@@ -927,15 +949,22 @@ feedback_add() {
   fi
 
   mkdir -p "$(skill_dir "$name")/feedback"
-  id="$(printf 'fb-%s-%03d' "$(ws_id)" "$(next_fb_seq)")"
+  id="$(reserve_feedback_id)"
   file="$(skill_dir "$name")/feedback/$id.md"
+  local staged
+  staged="$(mktemp "$(dirname "$file")/.entry.XXXXXX")"
   {
     printf -- '---\n'
     printf 'id: %s\nskill: %s\ntitle: %s\nversion: %s\nat: %s\ntool: %s\n' "$id" "$name" "$title" "$ver" "$(now)" "$tool"
     [ -z "$session" ] || printf 'session: %s\n' "$session"
     printf 'severity: %s\nstatus: open\n' "$severity"
     printf -- '---\n%s\n' "$body"
-  } > "$file"
+  } > "$staged"
+  if ! ln "$staged" "$file"; then
+    rm -f "$staged"
+    die "could not publish $id without overwriting existing feedback"
+  fi
+  rm "$staged"
   printf '%s logged for %s (%s)\n' "$id" "$name" "$ver"
   if [ -n "$session" ]; then
     printf 'conversation saved: %s\n' "$session"

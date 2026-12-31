@@ -50,6 +50,10 @@ def main():
                   python + ["-m", "unittest", "discover", "-s", f"tests/{suite}", "-p", pattern, "-v"],
                   r"^(Ran [1-9]\d* tests? in .+)\n\s*OK$", env)
         if not args.portable:
+            if sys.platform.startswith("linux"):
+                info = subprocess.run(["mkdir", "--version"], env=env, capture_output=True,
+                                      text=True, timeout=5)
+                print("Lock test environment:", info.stdout.partition("\n")[0] or "unknown mkdir", flush=True)
             check("feedback", ["bash", "tests/meta_loop/run.sh"], r"^([1-9]\d* passed, 0 failed)$", env)
 
 
