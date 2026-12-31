@@ -20,7 +20,12 @@ Use the default linked installation so the tools work on the same files.
 - “Propose a refinement and wait for my approval.”
 - “What changed in v2?” or “Undo that change.”
 
-Only explicitly requested feedback is recorded. Keep `~/.meta-skill-loop/`
+Only explicitly requested feedback is recorded. Starting with msl 0.4.0,
+the default keeps only the entry, even when Claude provides a session ID.
+Use `--session none` for the same behavior on older versions. Only with
+explicit authorization and permitted retention, use `--session current`
+for the active Claude Code conversation or `--session FILE` for a specific
+file. Both copy the entire file. Keep `~/.meta-skill-loop/`
 private. Its contents can include conversation copies. Use separate homes
 for unrelated personal and work accounts. Review the exact text before
 sending anything upstream. Avoid logging private data on a shared host.

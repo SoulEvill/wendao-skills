@@ -18,7 +18,7 @@
 set -euo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR 2>/dev/null || true
 
-MSL_VERSION="0.3.0"
+MSL_VERSION="0.4.0"
 MSL_FORMAT=1
 MSL_HOME="${MSL_HOME:-$HOME/.meta-skill-loop}"
 TAB="$(printf '\t')"
@@ -860,7 +860,7 @@ cmd_feedback() {
 
 feedback_add() {
   local name="${1:-}" title="" severity="P2" tool="" about="" session="" ver id file body src dest
-  [ -n "$name" ] || die "usage: msl feedback add <name> -t <title> [--severity P0|P1|P2|P3|nit] [--tool T] [--version vN] [--session FILE|none] < body"
+  [ -n "$name" ] || die "usage: msl feedback add <name> -t <title> [--severity P0|P1|P2|P3|nit] [--tool T] [--version vN] [--session FILE|current|none] < body"
   shift
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -891,10 +891,10 @@ feedback_add() {
     [ ! -d "$PRIMARY" ] || ! is_dirty || { ver="$ver+edits"; save_if_changed "$name"; }
   fi
 
-  # Keep a copy of the conversation next to the feedback (tools delete old ones).
+  src=""
   case "$session" in
-    none) session="" ;;
-    '') src="$(session_file)" ;;
+    none|'') ;;
+    current) src="$(session_file)" ;;
     *) [ -f "$session" ] || die "no such session file: $session"; src="$session" ;;
   esac
   session=""
@@ -924,7 +924,7 @@ feedback_add() {
   if [ -n "$session" ]; then
     printf 'conversation saved: %s\n' "$session"
   else
-    printf 'no conversation copied (only one msl can identify: Claude Code, or --session FILE); the entry text is the record\n'
+    printf 'no conversation copied; the entry text is the record\n'
   fi
 }
 
@@ -1330,7 +1330,8 @@ msl $MSL_VERSION: meta-skill-loop bookkeeping (data in $(tilde "$MSL_HOME"))
   msl remove <name>                  stop managing it (data archived; skill untouched)
 
   msl feedback add <name> -t <title> [--severity P0|P1|P2|P3|nit] [--tool T] [--version vN]
-                   [--session FILE|none] < body
+                   [--session FILE|current|none] < body
+                   Default: save only the entry. Explicit current copies the Claude Code conversation.
   msl feedback list <name> [--all]
   msl feedback mark <fb-id> open|applied|declined [--fixed-in vN]
 

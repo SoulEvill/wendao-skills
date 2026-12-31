@@ -18,6 +18,15 @@ The optional GitHub adapter requires an authenticated `gh` on the host.
 A host with the earlier `project-context` pilot can keep using it until cutover.
 Choose one installation for that profile to avoid competing instructions.
 
+For managed hosts, pin the approved map using `CONTEXT_EXPECT_MAP` or
+`--expect-map SHA256` before any source access. A pinned read includes
+`changed`, the canonical set of requested paths. Ordinary unpinned v1 output
+is unchanged. A read-only map parent can use `CONTEXT_SESSION_DIR` pointing
+to a pre-created, private absolute directory outside the product and knowledge
+repositories (mode 0700 on POSIX). Keep the map location fixed between reads.
+The host must protect these settings and the map. A reader cannot grant or
+enforce filesystem access.
+
 ## Register a checkout
 
 Keep three siblings in a trusted directory. Put the application in `store/`,
@@ -71,8 +80,11 @@ directory and run the following commands. The agent normally handles these.
 
 ```sh
 uv run --offline --no-project --no-python-downloads --script "$SKILL/scripts/brief.py" --help
+python3 -I -B "$SKILL/scripts/brief.py" --changed checkout/cart.py --preview
 python3 -I -B "$SKILL/scripts/brief.py" --changed checkout/cart.py --check
 ```
 
-The diagnostic reads the selected documents and hides their bodies in the
-output. It does not test whether the model follows the rules.
+Preview explains the routing without opening the knowledge source. Check reads
+the documents and hides their bodies. Neither measures whether a reviewer follows
+the guidance. A stale worktree registration fails even if a new checkout reuses
+the path. Provision a fresh binding when replacing a primary checkout.

@@ -1,19 +1,23 @@
 # Development tests
 
-Run from the repository root:
+From the repository root, run the full local suite on macOS or Linux.
 
 ```sh
 uv sync --locked
-uv run python scripts/validate_package.py
-uv run python -m unittest discover -s tests/package -v
-uv run python -m unittest discover -s tests/pr_review -v
-bash tests/meta_loop/run.sh
-bash tests/package.sh
+uv run --locked python scripts/verify.py
 ```
 
 The validator tests under `package/` cover flat and grouped discovery, unique `wd-` names,
-required skill READMEs, and Markdown links. Code examples are ignored; real broken
-links and links escaping a skill still fail.
+required skill READMEs, Markdown links and Python dependency declarations.
+Every Python file under a skill's `scripts/` needs one PEP 723 script block
+with a list of nonempty dependency strings. Use `dependencies = []` for the
+standard library. This structural check never evaluates the script or resolves dependencies.
+
+Use `uv run --locked python scripts/verify.py --portable` for the smaller native
+check. Both runs fail on an empty or skipped Python suite. For individual failures,
+rerun the printed suite with `uv run --locked python -m unittest discover -s tests/package -v`,
+substituting `tests/pr_review` for review fixtures, or run `bash tests/meta_loop/run.sh`.
+Run `bash tests/package.sh` separately for the networked installer check.
 
 The installation check discovers every catalog skill and compares its installed
 files with the source for Cursor, Claude Code, and Codex. A temporary two-skill

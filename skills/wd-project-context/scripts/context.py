@@ -17,7 +17,7 @@ import re
 import subprocess
 from urllib.parse import quote
 
-__all__ = ["load", "validate", "inspect_map"]
+__all__ = ["load", "preview", "validate", "inspect_map"]
 
 VERSION = 1
 MAX_BYTES = 32768
@@ -54,6 +54,8 @@ def _id(value):
 def _run(*args):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.update(GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1", GH_PROMPT_DISABLED="1")
+    if args[0] == "git":
+        env.update(GIT_ALLOW_PROTOCOL="", GIT_GRAFT_FILE=os.devnull)
     return subprocess.run(
         args,
         check=True,
@@ -262,15 +264,7 @@ class _GitHub:
         return data
 
 
-def load(
-    workspace, *, changed=(), use=(), task=None, revision=None, pr=None, expected_map_sha256=None
-):
-    """Select documents by changed paths, areas or an explicitly permitted task.
-
-    A PR number can substitute for the changed paths. A revision must name
-    an exact commit. An empty selection fetches zero knowledge. A failed read
-    raises an exception instead of returning a partial bundle.
-    """
+def _prepare(workspace, changed, use, task, revision, expected_map_sha256):
     config = Path(workspace).resolve(strict=True)
     raw = config.read_bytes()
     digest = hashlib.sha256(raw).hexdigest()
@@ -279,7 +273,7 @@ def load(
         "Workspace map changed. Check the new binding before reading.",
     )
     cfg = _parse(raw)
-    areas, source, project = cfg["areas"], cfg["source"], cfg["project"]
+    areas = cfg["areas"]
     for seq in (changed, use):
         _check(
             hasattr(seq, "__iter__") and not isinstance(seq, (str, bytes, dict)),
@@ -287,25 +281,17 @@ def load(
         )
     use = tuple(use)
     _check(all(_label(key) and key in areas for key in use), "Unknown area")
-    explicit = set(use)
     if task is not None:
         _check(_label(task) and task in cfg.get("tasks", {}), "Unknown or closed task")
     if revision is not None:
         _id(revision)
-    result = {
-        "project": project,
-        "version": VERSION,
-        "workspace_sha256": digest,
-        "revision": None,
-        "documents": [],
-        "unmatched": [],
-    }
-    if pr is not None:
-        _check(not changed, "Choose PR or changed paths")
-        changed, result["pr"] = _pr(project, pr)
+    return config, cfg, digest, set(use)
+
+
+def _select(cfg, digest, changed, explicit, task):
     paths = sorted({_path(p) for p in changed})
     chosen, matched = {}, set()
-    for key, area in areas.items():
+    for key, area in cfg["areas"].items():
         patterns = area["on"]
         hits = set()
         for pattern in patterns:
@@ -321,10 +307,48 @@ def load(
                 chosen.setdefault(file, []).append(reason)
     if task is not None:
         chosen[cfg["tasks"][task]] = [{"task": task}]
-    result["unmatched"] = sorted(set(paths) - matched)
-    if not chosen:
-        return result
     _check(len(chosen) <= MAX_DOCUMENTS, "Too many documents. Split the review by area.")
+    return {
+        "project": cfg["project"],
+        "version": VERSION,
+        "workspace_sha256": digest,
+        "revision": None,
+        "documents": [{"path": path, "why": why} for path, why in chosen.items()],
+        "unmatched": sorted(set(paths) - matched),
+    }
+
+
+def preview(
+    workspace, *, changed=(), use=(), task=None, revision=None, expected_map_sha256=None
+):
+    """Select from the map alone. A requested revision is syntax-checked, never resolved."""
+    _, cfg, digest, explicit = _prepare(
+        workspace, changed, use, task, revision, expected_map_sha256
+    )
+    return _select(cfg, digest, changed, explicit, task)
+
+
+def load(
+    workspace, *, changed=(), use=(), task=None, revision=None, pr=None, expected_map_sha256=None
+):
+    """Select documents by changed paths, areas or an explicitly permitted task.
+
+    A PR number can substitute for the changed paths. A revision must name
+    an exact commit. An empty selection fetches zero knowledge. A failed read
+    raises an exception instead of returning a partial bundle.
+    """
+    config, cfg, digest, explicit = _prepare(
+        workspace, changed, use, task, revision, expected_map_sha256
+    )
+    if pr is not None:
+        _check(not changed, "Choose PR or changed paths")
+        changed, metadata = _pr(cfg["project"], pr)
+    result = _select(cfg, digest, changed, explicit, task)
+    if pr is not None:
+        result["pr"] = metadata
+    if not result["documents"]:
+        return result
+    source = cfg["source"]
     if "github" in source:
         reader = _GitHub(source["github"], source["ref"], revision)
         result["source"] = source["github"]
@@ -333,11 +357,11 @@ def load(
         result["source"] = "local-git"
     result["revision"] = reader.revision
     remaining = MAX_BYTES
-    for path, reasons in chosen.items():
-        data = reader.read(path, remaining)
+    for doc in result["documents"]:
+        data = reader.read(doc["path"], remaining)
         _check(len(data) <= remaining and b"\0" not in data, "Oversized or binary document")
         remaining -= len(data)
-        result["documents"].append({"path": path, "why": reasons, "text": data.decode("utf-8")})
+        doc["text"] = data.decode("utf-8")
     return result
 
 

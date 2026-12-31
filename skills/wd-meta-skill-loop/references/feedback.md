@@ -30,14 +30,14 @@ Capture one piece of feedback about a skill as an entry, then get back to what t
      - `## User said`: the user's own words, verbatim
      - `## Evidence`: the smallest excerpt that shows the problem (a few lines of output, a file:line, the instruction in the skill that caused it)
 
-   In Claude Code, msl saves a copy of the whole conversation with the entry by itself. In Cursor, Codex, or any other tool, if the skill ran in this conversation, add a `## Conversation` section with the last few exchanges, trimmed (or, if you know the file your tool keeps this conversation in, pass it with `--session <file>`).
+   Save only a minimal, sanitized entry. Pass `--session none` explicitly for compatibility with earlier versions. Attach a whole conversation only when the user explicitly requests that copy and the host permits it. For msl 0.4+ choose `--session current` for the current Claude Code conversation or `--session FILE` for an authorized file.
 
    Leave out secrets, credentials, tokens, customer data, and anything the user wouldn't want stored. When unsure, summarize instead of quoting.
 
 4. **Log it.** Pipe the body to `msl feedback add` with the title, severity, and `--tool` (the agent you're running in: `cursor`, `codex`, `claude-code`, or another name):
 
    ```sh
-   ~/.meta-skill-loop/bin/msl feedback add pr-review -t "Buries the real bug under style nits" --severity P2 --tool cursor <<'EOF'
+   ~/.meta-skill-loop/bin/msl feedback add pr-review -t "Buries the real bug under style nits" --severity P2 --tool cursor --session none <<'EOF'
    ## Asked
    "review PR 482"
 
@@ -57,7 +57,7 @@ Capture one piece of feedback about a skill as an entry, then get back to what t
 
    msl records which version of the skill the feedback is about. If it's about an earlier version (for example, a change the user just undid), add `--version vN`.
 
-5. **Confirm and continue.** Report the entry id and the skill in one line ("Logged fb-k3x9a2-012 for pr-review."). If the user also wants the current task redone the right way, do it now. The feedback is recorded either way.
+5. **Confirm and continue.** Report the entry ID, skill and whether the command actually saved a conversation copy. If the user also wants the current task redone, do it now.
 
 ## Notes
 

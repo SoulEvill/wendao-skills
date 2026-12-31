@@ -2,6 +2,7 @@
 
 import argparse
 import re
+import tomllib
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -88,6 +89,23 @@ def check_links(document, boundary):
     return errors
 
 
+def check_script(path):
+    """Check the catalog's dependency declaration without loading skill code."""
+    error = f"{label(path)}: expected one PEP 723 script block with a dependencies list"
+    try:
+        text = path.read_text(encoding="utf-8")
+        blocks = re.findall(r"^# /// script\n((?:#(?: .*)?\n)+)^# ///$", text, re.MULTILINE)
+        if len(blocks) != 1:
+            return [error]
+        metadata = tomllib.loads("\n".join(line[2:] for line in blocks[0].splitlines()))
+    except (UnicodeError, tomllib.TOMLDecodeError):
+        return [error]
+    deps = metadata.get("dependencies")
+    if not isinstance(deps, list) or any(not isinstance(x, str) or not x.strip() for x in deps):
+        return [error]
+    return []
+
+
 def check_skill(directory):
     errors = []
     entrypoint = directory / "SKILL.md"
@@ -122,6 +140,8 @@ def check_skill(directory):
             continue
         if path.is_file() and path.suffix == ".md":
             errors.extend(check_links(path, directory))
+        if path.is_file() and path.suffix == ".py" and path.is_relative_to(directory / "scripts"):
+            errors.extend(check_script(path))
     interface = directory / "agents" / "openai.yaml"
     if interface.exists() and interface.resolve().is_relative_to(directory.resolve()):
         try:

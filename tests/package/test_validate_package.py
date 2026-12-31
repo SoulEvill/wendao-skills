@@ -101,6 +101,29 @@ class PackageValidatorTests(unittest.TestCase):
         self.write(directory / "README.md")
         self.assertEqual(validator.check_skill(directory), [])
 
+    def test_script_dependencies_are_declared_before_distribution(self):
+        directory = self.skill("wd-tool")
+        path = directory / "scripts" / "nested" / "main.py"
+        body = "raise RuntimeError('the validator must never execute skill code')\n"
+        valid = "# /// script\n# dependencies = []\n# ///\n"
+        for header in ("", valid * 2, valid.replace("[]", "["),
+                       valid.replace("dependencies", "packages"),
+                       valid.replace("[]", "'foo'"), valid.replace("[]", "[2]"),
+                       valid.replace("[]", "[' ']"), valid.rstrip()[:-3]):
+            with self.subTest(header=header):
+                self.write(path, header + body)
+                _, errors = validator.validate_package(self.root)
+                self.assertTrue(any("main.py" in e and "PEP 723" in e for e in errors), errors)
+
+    def test_script_metadata_supports_shebang_and_multiline_toml(self):
+        directory = self.skill("wd-tool")
+        self.write(directory / "scripts" / "main.py",
+                   "#!/usr/bin/env python3\n# /// script\n# dependencies = [\n"
+                   "#   'click>=8',\n# ]\n# ///\nraise RuntimeError\n")
+        self.write(directory / "scripts" / "helper.py", "# /// script\n# dependencies = []\n# ///\n")
+        self.write(directory / "references" / "example.py", "print('sample')\n")
+        self.assertEqual(validator.check_skill(directory), [])
+
     def test_ignores_links_written_as_markdown_code(self):
         directory = self.skill("wd-review")
         cases = {

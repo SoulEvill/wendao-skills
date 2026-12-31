@@ -3,10 +3,7 @@
 This repository contains portable agent skills. Keep runtime instructions under
 `skills/` and developer-only checks and fixtures under `tests/`.
 
-- Use `skills/<name>/` or `skills/<group>/<name>/`, with `SKILL.md` and a human-facing
-  `README.md` in each skill. Groups have no `SKILL.md`; allow only one group level,
-  no nested skills, and unique skill names across the catalog.
-- Prefix skill names with `wd-` and match each skill's folder and frontmatter name.
+- Follow the catalog layout enforced by [the validator](scripts/validate_package.py).
 - Keep skill folders self-contained with focused relative references.
 - Keep shared instructions independent of one client, model, or PR provider.
 - Put host-specific controls in references and verify them against current docs.
@@ -15,9 +12,9 @@ This repository contains portable agent skills. Keep runtime instructions under
 - Keep installation standard: use the existing skills CLI.
 - Link each skill's README from the root catalog. Add groups only when needed.
 - Use `uv` for Python development tools; commit `uv.lock` when dependencies change.
-- Run `uv run python scripts/validate_package.py` and
-  `uv run python -m unittest discover -s tests/package -v` for package changes.
-- Run `uv run python -m unittest discover -s tests/pr_review -v` for review changes.
+- Start with a failing example and a permitted control. Run
+  `uv run --locked python scripts/verify.py`. See [verification](docs/validation.md)
+  for the native test scope, proof of behavior and when to seek independent review.
 - Run `bash tests/package.sh` after packaging or discovery changes. It installs
   only into a temporary project and requires network access.
 - Do not present fixture checks as model-quality scores. Record unrun host checks.
@@ -29,9 +26,7 @@ This repository contains portable agent skills. Keep runtime instructions under
 
 - Prefer an existing published tool when it fits the task, invoked with a pinned
   version such as `uvx package@version` or `npx package@version`.
-- Bundle scripts for workflow-specific logic. Python scripts use a PEP 723 header
-  declaring their dependencies and run with `uv run`; standard-library-only scripts
-  can declare `dependencies = []`.
+- Bundle workflow-specific scripts with explicit dependencies. Use `uv run` for Python.
 - Document prerequisites and commands relative to the skill folder. Provide
   `--help`, noninteractive inputs, and useful errors. Test bundled behavior.
 - Persistent installs such as `pip install --user`, `uv tool install`, or

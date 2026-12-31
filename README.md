@@ -4,6 +4,11 @@ Portable agent skills for thoughtful engineering. Install the workflows you need
 Cursor, Claude Code, Codex, or another client that supports
 [Agent Skills](https://agentskills.io/specification).
 
+For a new machine or an approved company environment, start with the
+[portable rollout guide](docs/rollout.md). It includes a local acceptance
+test, the host settings and a review exercise. No provider login is needed
+for the acceptance test.
+
 This is the home for new work on these skills. Each folder can be installed
 on its own. To propose a fix, see [Contributing](CONTRIBUTING.md).
 
@@ -23,7 +28,7 @@ on the machine that runs them. For a subset, keep only the skill names you want.
 
 ```sh
 npx skills@latest add SoulEvill/wendao-skills \
-  --skill wd-project-context wd-pr-review wd-meta-skill-loop \
+  --skill wd-workspace wd-project-context wd-pr-review wd-meta-skill-loop \
   --agent cursor claude-code codex -g
 ```
 
@@ -77,6 +82,7 @@ Skill names use `wd-` (Wendao), for example `/wd-pr-review`.
 
 | Skill | What it does |
 | --- | --- |
+| [wd-workspace](skills/wd-workspace/README.md) | Registers a portable map, checks routing and verifies local review evidence. |
 | [wd-project-context](skills/wd-project-context/README.md) | Selects guidance from a registered Git workspace and pins a handoff across threads. |
 | [wd-pr-review](skills/wd-pr-review/README.md) | Reviews PRs across nine axes with Standard or Deep investigation, scoped repository guidance, and a draft before publishing. |
 | [wd-meta-skill-loop](skills/wd-meta-skill-loop/README.md) | Records requested feedback and keeps a version history of approved skill edits. |

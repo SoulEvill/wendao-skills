@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "project": "example/service",
+  "checkout": "service",
+  "source": {
+    "git": "knowledge",
+    "ref": "refs/heads/main"
+  },
+  "areas": {
+    "project": {
+      "on": [
+        "README.md"
+      ],
+      "docs": [
+        "packs/shared/terms.md"
+      ]
+    },
+    "evaluation": {
+      "on": [
+        "evaluation/",
+        "tests/test_simulator.py"
+      ],
+      "docs": [
+        "packs/shared/terms.md"
+      ]
+    },
+    "simulator": {
+      "on": [
+        "evaluation/simulator/",
+        "tests/test_simulator.py"
+      ],
+      "docs": [
+        "packs/simulator/boundaries.md"
+      ]
+    },
+    "web": {
+      "on": [
+        "web/"
+      ],
+      "docs": [
+        "packs/web/display.md"
+      ]
+    }
+  },
+  "tasks": {
+    "roadmap": "work/tracking/roadmap.md",
+    "assignment": "work/tickets/assignment.md"
+  }
+}

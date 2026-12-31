@@ -1,0 +1,333 @@
+"""Drive independently installed tools with private, disposable Git histories."""
+import copy
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+from test_context import git
+
+CATALOG = Path(__file__).resolve().parents[2]
+TOOLS = CATALOG / "skills"
+APP = "evaluation/simulator/clock.py"
+TERMS = "packs/shared/terms.md"
+BOUND = "packs/simulator/boundaries.md"
+TRACKING = "work/tracking/roadmap.md"
+
+
+def commit(repo, message):
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", message)
+    return git(repo, "rev-parse", "HEAD")
+
+
+def put(repo, name, text):
+    path = repo / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+class WorkspaceTests(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory(prefix="portable workspace ")
+        self.addCleanup(tmp.cleanup)
+        self.home = home = Path(tmp.name).resolve()
+        self.env = dict(HOME=str(home), PATH=os.environ["PATH"], GIT_ALLOW_PROTOCOL="",
+                        GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        self.tool = home / "only-workspace"
+        shutil.copytree(TOOLS / "wd-workspace", self.tool)
+        self.ws = self.tool / "scripts/workspace.py"
+        self.reader = TOOLS / "wd-project-context/scripts/brief.py"
+        self.raw = (self.tool / "assets/workspace.json").read_bytes()
+        self.cases = self.tool / "assets/routes.json"
+        self.map = home / "workspace.json"
+        self.app = home / "service"
+        self.notes = home / "knowledge"
+        for repo in (self.app, self.notes):
+            repo.mkdir()
+            git(repo, "init", "-qb", "main")
+        put(self.app, "README.md", "service")
+        self.base = commit(self.app, "baseline")
+        put(self.app, APP, "clock = 1")
+        self.head = commit(self.app, "implement")
+        for key, val in ((TERMS, "Terms"), (BOUND, "Clock rules"), (TRACKING, "PRIVATE_TRACKER"),
+                         ("work/tickets/assignment.md", "PRIVATE_WRITER"),
+                         ("packs/web/display.md", "UNRELATED_UI")):
+            put(self.notes, key, val)
+        self.rev = commit(self.notes, "notes")
+        self.sha = hashlib.sha256(self.raw).hexdigest()
+        self.project = ["--project", "example/service"]
+
+    def call(self, *args, data=b"", fail=False, cwd=None, reader=False):
+        result = subprocess.run([sys.executable, "-IBS", self.reader if reader else self.ws,
+                                 *args], input=data, env=self.env, cwd=cwd or self.app,
+                                timeout=12, capture_output=True)
+        if fail:
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertEqual(result.stdout, b"")
+            self.assertNotIn(b"Traceback", result.stderr)
+            self.assertNotIn(b"PRIVATE_", result.stderr)
+            return result.stderr
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def init(self, data=None, fail=False):
+        return self.call("init", *self.project, "--workspace", self.map, "--cases",
+                         self.cases, data=self.raw if data is None else data, fail=fail)
+
+    def read(self, *args):
+        return self.call(*args, "--expect-map", self.sha, "--json", reader=True)
+
+    def check(self, *args, packet=None, fail=False):
+        return self.call("review", *self.project, "--expect-map", self.sha, "--base",
+                         self.base, "--head", self.head, "--revision", self.rev, *args,
+                         data=json.dumps(packet).encode(), fail=fail)
+
+    def test_single_source(self):
+        subprocess.run([sys.executable, "-IBS", CATALOG / "scripts/build_workspace_contract.py",
+                        "--check"], check=True, cwd=self.home, env=self.env)
+
+    def test_host_pin_checked_before_knowledge_checkout(self):
+        self.init()
+        self.map.write_bytes(self.raw.replace(b'"knowledge"', b'"missing"'))
+        error = self.call("check", *self.project, "--expect-map", self.sha, fail=True)
+        self.assertIn(b"fingerprint", error)
+        self.env["CONTEXT_EXPECT_MAP"] = self.sha
+        for args in ((), ("--start", "new"), ("--preview",)):
+            self.assertIn(b"fingerprint", self.call(*args, reader=True, fail=True))
+        self.assertFalse((self.home / ".local").exists())
+        self.map.write_bytes(self.raw)
+        self.read("--preview")
+        self.call("--expect-map", "0"*64, reader=True, fail=True)
+
+    def test_shallow_history_is_not_a_complete_comparison(self):
+        self.init()
+        (self.app / ".git/shallow").write_text(self.base + "\n")
+        self.assertIn(b"shallow", self.check("--paths-only", fail=True))
+
+    def test_review_uses_original_commit_graph(self):
+        self.init()
+        (self.app / ".git/info/grafts").write_text(self.head + "\n")
+        self.assertEqual(self.check("--paths-only")["merge_base"], self.base)
+
+    def test_hex_branch_cannot_be_a_revision(self):
+        self.init()
+        self.head = "a" * (64 if len(self.head) == 40 else 40)
+        git(self.app, "branch", self.head, "HEAD")
+        self.check("--paths-only", fail=True)
+        self.head = git(self.app, "rev-parse", "HEAD")
+        packet = self.read("--changed", APP)
+        self.rev = "b" * (64 if len(self.rev) == 40 else 40)
+        git(self.notes, "branch", self.rev, "HEAD")
+        self.check("--emit", packet=dict(packet, revision=self.rev), fail=True)
+
+    def test_review_binds_each_path_even_when_the_same_rules_match(self):
+        self.init()
+        second = "evaluation/simulator/zone.py"
+        put(self.app, second, "pass")
+        self.head = commit(self.app, "second simulator file")
+        partial = self.read("--changed", APP)
+        self.check("--emit", packet=partial, fail=True)
+        good = self.read("--changed", second, "--changed", APP)
+        self.assertEqual(self.check(packet=good)["changed"], [APP, second])
+        self.check(packet=dict(good, changed=[APP]), fail=True)
+
+    def test_external_session_state_survives_read_only_layout(self):
+        self.init()
+        state = self.home / "private state"
+        state.mkdir(mode=0o700)
+        self.env["CONTEXT_SESSION_DIR"] = str(state)
+        self.read("--start", "work", "--task", "assignment")
+        self.assertFalse((self.home / ".local").exists())
+        self.assertEqual(len(list(state.rglob("work.json"))), 1)
+        self.assertNotIn("PRIVATE_", str(self.read("--session", "work")))
+        self.assertIn("PRIVATE_WRITER", str(self.read("--session", "work", "--resume")))
+        for bad in ("relative", str(self.app), str(self.notes), str(self.home / "absent")):
+            self.env["CONTEXT_SESSION_DIR"] = bad
+            self.call("--start", "reject", reader=True, fail=True)
+
+    def test_state_cannot_be_inside_another_registered_worktree(self):
+        self.init()
+        linked = self.home / "other task"
+        git(self.app, "worktree", "add", "-q", "--detach", str(linked))
+        state = linked / "state"
+        state.mkdir(mode=0o700)
+        self.env["CONTEXT_SESSION_DIR"] = str(state)
+        self.call("--start", "reject", reader=True, fail=True)
+        self.assertFalse(list(state.iterdir()))
+
+    def test_read_only_operator_mount_and_worktree_use_same_external_state(self):
+        self.init()
+        linked = self.home / "linked"
+        git(self.app, "worktree", "add", "-q", "--detach", str(linked))
+        state = self.home / "private"
+        state.mkdir(mode=0o700)
+        self.env.update(CONTEXT_SESSION_DIR=str(state), CONTEXT_EXPECT_MAP=self.sha,
+                        CONTEXT_WORKSPACE=str(self.map))
+        self.home.chmod(0o500)
+        try:
+            self.call("check", *self.project, "--expect-map", self.sha, "--cases", self.cases)
+            self.read("--start", "same", "--task", "assignment")
+            packet = self.call("--session", "same", "--changed", APP, "--json",
+                               reader=True, cwd=linked)
+            self.assertEqual(packet["revision"], self.rev)
+            self.assertEqual(packet["changed"], [APP])
+            self.assertNotIn("PRIVATE_", str(packet))
+            self.assertTrue(self.check("--session", "same", packet=packet)["verified"])
+        finally:
+            self.home.chmod(0o700)
+        self.assertFalse((self.home / ".local").exists())
+
+    def test_isolated_creation_no_overwrite_or_note_reads(self):
+        # No readable documents for this run. Only route and binding metadata should matter.
+        git(self.notes, "switch", "--orphan", "blank")
+        self.assertEqual(self.init()["route_cases"], 3)
+        self.assertEqual(self.map.stat().st_mode & 0o777, 0o600)
+        self.init(fail=True)
+        self.assertEqual(self.map.read_bytes(), self.raw)
+        self.assertFalse((self.home / ".local").exists())
+        self.assertFalse(list(self.tool.rglob("__pycache__")))
+
+    def test_rejected_input_does_not_register(self):
+        cfg = json.loads(self.raw)
+        for raw in (b"{}", self.raw.replace(b'"version": 1', b'"version": 1, "version": 1'),
+                    self.raw.replace(b'"version": 1', b'"version": 2'),
+                    self.raw.replace(b"packs/shared/terms.md", TRACKING.encode()),
+                    self.raw.replace(b"service\"", b"../service\""),
+                    self.raw.replace(b'"knowledge"', json.dumps(str(self.notes)).encode()),
+                    self.raw.replace(b'"knowledge"', b'"../knowledge"'),
+                    json.dumps(dict(cfg, postStartCommand="touch should-never-exist")).encode()):
+            with self.subTest(raw=raw[:35]):
+                self.init(raw, fail=True)
+                self.assertFalse(self.map.exists())
+        self.assertFalse((self.app / "should-never-exist").exists())
+
+    def test_wrong_route_expectation_cannot_install(self):
+        cases = json.loads(self.cases.read_text())
+        cases[0]["documents"] = [TERMS]
+        self.cases.write_text(json.dumps(cases))
+        self.init(fail=True)
+        self.assertFalse(self.map.exists())
+
+    def test_devcontainer_style_mount_and_linked_worktree(self):
+        self.init()
+        linked = self.home / "linked"
+        git(self.app, "worktree", "add", "-q", "--detach", str(linked))
+        self.env["CONTEXT_WORKSPACE"] = str(self.map)
+        result = self.call("check", *self.project, "--expect-map", self.sha, cwd=linked)
+        self.assertEqual(result["knowledge"], "unverified")
+        self.call("check", "--project", "another", fail=True)
+        self.call("check", *self.project, "--expect-map", "", fail=True)
+        self.call("check", *self.project, cwd=self.notes, fail=True)
+        self.map.write_bytes(self.raw + b" ")
+        self.call("check", *self.project, "--expect-map", self.sha, fail=True)
+        self.env["CONTEXT_WORKSPACE"] = str(linked / "workspace.json")
+        (linked / "workspace.json").write_bytes(self.raw)
+        self.call("check", *self.project, cwd=linked, fail=True)
+
+    def test_tracking_is_explicit_and_retirable(self):
+        self.init()
+        self.assertIn("PRIVATE_TRACKER", str(self.read("--task", "roadmap")))
+        self.call("--resume", "--json", reader=True, fail=True)
+        self.assertNotIn("PRIVATE_TRACKER", str(self.read()))
+        self.assertNotIn("PRIVATE_TRACKER", str(self.read("--changed", APP)))
+        cfg = json.loads(self.raw)
+        del cfg["tasks"]["roadmap"]
+        self.map.write_text(json.dumps(cfg))
+        (self.notes / TRACKING).unlink()
+        commit(self.notes, "retire working note")
+        self.call("--task", "roadmap", reader=True, fail=True)
+        self.call("--changed", APP, "--expect-map", self.sha, reader=True, fail=True)
+        self.sha = hashlib.sha256(self.map.read_bytes()).hexdigest()
+        self.assertEqual(len(self.read("--changed", APP)["documents"]), 2)
+
+    def test_review_matches_pin_after_latest_moves(self):
+        self.init()
+        self.read("--start", "ticket", "--task", "assignment")
+        put(self.notes, BOUND, "changed policy")
+        commit(self.notes, "new policy")
+        reader = self.read("--session", "ticket", "--changed", APP)
+        self.assertEqual(reader["revision"], self.rev)
+        proof = self.check("--session", "ticket", packet=reader)
+        self.assertEqual(proof["documents"], [TERMS, BOUND])
+        self.assertNotIn("Clock rules", str(proof))
+        emitted = self.check("--session", "ticket", "--emit", packet=reader)
+        self.assertEqual(emitted["evidence"], reader)
+        self.assertNotIn("PRIVATE_", str(emitted))
+        self.assertNotIn("UNRELATED_UI", str(emitted))
+        self.check("--session", "other", packet=reader, fail=True)
+        self.check(packet=self.read("--changed", APP), fail=True)
+
+    def test_review_rejects_wrong_role_forged_body_and_extra_keys(self):
+        self.init()
+        good = self.read("--changed", APP)
+        self.check(packet=good)
+        fake = copy.deepcopy(good)
+        fake["documents"][0]["text"] = "PRIVATE_TRACKER"
+        for malformed in (fake, dict(good, project="other"), dict(good, version=True),
+                          dict(good, workspace_sha256="0"*64), dict(good, revision="a"*40),
+                          dict(good, documents=good["documents"][:1]),
+                          dict(good, debug="PRIVATE_WRITER"),
+                          self.read("--changed", APP, "--task", "assignment"),
+                          self.read("--changed", APP, "--task", "roadmap")):
+            self.check("--emit", packet=malformed, fail=True)
+        for option in (("--task", "assignment"), ("--resume",), ("--start", "new")):
+            self.check(*option, packet=good, fail=True)
+
+    def test_empty_and_unmatched_changes_stop(self):
+        self.init()
+        self.head = self.base
+        self.check("--paths-only", fail=True)
+        put(self.app, "unknown.py", "new file")
+        self.head = commit(self.app, "unrouted change")
+        self.assertIn(b"unknown.py", self.check("--paths-only", fail=True))
+
+    def test_relative_diff_configuration_cannot_hide_paths(self):
+        self.init()
+        git(self.app, "config", "diff.relative", "true")
+        sub = self.app / "evaluation"
+        relative = self.check("--repo", sub, "--paths-only")
+        self.assertEqual(relative["changed"], [APP])
+        put(self.app, "unrelated.py", "outside working directory")
+        self.head = commit(self.app, "unrouted sibling")
+        self.check("--repo", sub, "--paths-only", fail=True)
+        self.check("--repo", sub, "--emit", packet=self.read("--changed", APP), fail=True)
+
+    def test_ignored_submodule_cannot_hide_an_unmatched_path(self):
+        self.init()
+        put(self.app, ".gitmodules", '[submodule "dep"]\n path = dep\n ignore = all\n')
+        git(self.app, "update-index", "--add", "--cacheinfo", "160000," + self.base + ",dep")
+        git(self.app, "add", ".gitmodules")
+        git(self.app, "commit", "-qm", "ignore updates")
+        self.base = git(self.app, "rev-parse", "HEAD")
+        git(self.app, "update-index", "--add", "--cacheinfo", "160000," + self.head + ",dep")
+        put(self.app, APP, "clock = 2")
+        git(self.app, "add", APP)
+        git(self.app, "commit", "-qm", "move gitlink and change clock")
+        self.head = git(self.app, "rev-parse", "HEAD")
+        self.assertIn("dep", git(self.app, "diff", "--ignore-submodules=none", "--name-only",
+                                  self.base, self.head).splitlines())
+        self.check("--paths-only", fail=True)
+        self.check("--emit", packet=self.read("--changed", APP), fail=True)
+
+    def test_rename_across_areas_and_diverged_base(self):
+        self.init()
+        initial = self.head
+        git(self.app, "switch", "-qc", "rename")
+        dest = "web/clock moved.py"
+        (self.app / "web").mkdir()
+        (self.app / APP).rename(self.app / dest)
+        self.head = commit(self.app, "move across areas")
+        git(self.app, "switch", "-q", "main")
+        put(self.app, "base-only", "not part of this PR")
+        self.base = commit(self.app, "base moves independently")
+        paths = self.check("--paths-only")
+        self.assertEqual(paths["merge_base"], initial)
+        self.assertEqual(paths["changed"], [APP, dest])
+        self.check(packet=self.read("--changed", dest), fail=True)
+        self.check(packet=self.read("--changed", APP, "--changed", dest))

@@ -116,6 +116,7 @@ check "status of unmanaged skill fails" fails msl status nope
 has "state clean after add" "$(state_of grill-me)" "clean"
 
 echo "feedback"
+cp -R "$HOME/.cursor/skills/grill-me" "$HOME/before-feedback"
 printf '## Asked\ngrill me\n\n## Observed\n14 questions\n' | msl feedback add grill-me -t "Too many questions" --tool cursor --severity P1 >/dev/null
 f1="$HOME/.meta-skill-loop/skills/grill-me/feedback/$(fb 001).md"
 check "entry id is workspace id + sequence" test -f "$f1"
@@ -125,6 +126,10 @@ check "entry records the version" grep -q '^version: v1$' "$f1"
 check "entry records the tool" grep -q '^tool: cursor$' "$f1"
 check "entry records the severity" grep -q '^severity: P1$' "$f1"
 check "entry keeps the body as written" grep -q '^## Observed$' "$f1"
+check "feedback leaves all installed files unchanged" diff -r "$HOME/before-feedback" "$HOME/.cursor/skills/grill-me"
+check "feedback cannot publish a new version" test "$(version_of grill-me)" = v1
+check "feedback leaves live skill clean" test "$(state_of grill-me)" = clean
+check "only one open item is recorded" test "$(grep -l '^status: open$' "$HOME/.meta-skill-loop/skills/grill-me/feedback/"*.md | wc -l)" -eq 1
 echo x | msl feedback add grill-me -t second >/dev/null
 f2="$HOME/.meta-skill-loop/skills/grill-me/feedback/$(fb 002).md"
 check "severity defaults to P2" grep -q '^severity: P2$' "$f2"
@@ -143,7 +148,7 @@ echo "conversation copies"
 mkdir -p "$HOME/.claude/projects/some-project"
 echo '{"turn":"record this"}' > "$HOME/.claude/projects/some-project/cur-id.jsonl"
 sleep 1; echo '{"turn":"another chat"}' > "$HOME/.claude/projects/some-project/other-chat.jsonl"
-out="$(echo x | CLAUDE_CODE_SESSION_ID=cur-id msl feedback add grill-me -t s1)"
+out="$(echo x | CLAUDE_CODE_SESSION_ID=cur-id msl feedback add grill-me -t s1 --session current)"
 has "claude code: the current conversation is copied" "$out" "-cur-id.jsonl"
 copied() { find "$HOME/.meta-skill-loop/sessions" -name "*-$1" 2>/dev/null; }
 check "the copy is kept in the workspace" grep -q 'record this' "$(copied cur-id.jsonl)"
@@ -154,7 +159,10 @@ mkdir -p "$HOME/.codex/sessions/2026/09/28" && echo '{"turn":"codex chat"}' > "$
 has "without a known current session nothing is guessed" "$(echo x | msl feedback add grill-me -t s2 --tool codex)" "no conversation copied"
 check "so no unrelated conversation is stored" test -z "$(copied rollout-1.jsonl)"
 has "an explicit --session file is copied" "$(echo x | msl feedback add grill-me -t s3 --tool codex --session "$HOME/.codex/sessions/2026/09/28/rollout-1.jsonl")" "-rollout-1.jsonl"
-has "cursor: says nothing was copied" "$(echo x | msl feedback add grill-me -t s4 --tool cursor)" "no conversation copied"
+echo '{"turn":"private"}' > "$HOME/.claude/projects/some-project/private-id.jsonl"
+has "no implicit Claude copy" "$(echo x | CLAUDE_CODE_SESSION_ID=private-id msl feedback add grill-me -t s4)" "no conversation copied"
+check "private conversation stays out of feedback" test -z "$(copied private-id.jsonl)"
+check "entry has no transcript pointer" fails grep -q '^session:' "$HOME/.meta-skill-loop/skills/grill-me/feedback/$(fb 006).md"
 lacks "--session none skips the copy" "$(echo x | CLAUDE_CODE_SESSION_ID=cur-id msl feedback add grill-me -t s5 --session none)" "conversation saved"
 for n in 003 004 005 006 007; do msl feedback mark "$(fb $n)" declined >/dev/null; done
 
