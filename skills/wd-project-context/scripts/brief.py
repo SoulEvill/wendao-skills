@@ -87,6 +87,13 @@ def _binding(checkout, workspace=None, expect_map=None):
             excluded.append(Path(os.path.normpath(path.parent / rules["source"]["git"])))
         if any(state.is_relative_to(root) for root in excluded):
             raise ValueError("Keep session state outside product and knowledge checkouts")
+        # Catch other worktrees without querying the knowledge source or following links.
+        for directory in (state, *state.parents):
+            try:
+                (directory / ".git").lstat()
+            except FileNotFoundError:
+                continue
+            raise ValueError("Keep session state outside Git checkouts")
         if os.name == "posix" and (state.stat().st_uid != os.geteuid() or state.stat().st_mode & 0o077):
             raise ValueError("Use an owner-only session directory")
     return path, rules, digest

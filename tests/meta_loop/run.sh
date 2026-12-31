@@ -54,7 +54,33 @@ lock() { # name rev
 echo "install and first use"
 new_home
 test_home="$HOME"
-trap 'rm -rf -- "$test_home"' EXIT
+finish() {
+  local status=$?
+  # msl tolerates fetch failures, and negative tests can hide both output and status.
+  if [ -e "$test_home/bin/npx.log" ]; then
+    bad "feedback tests must not invoke npx" "$(cat "$test_home/bin/npx.log")" >&2
+  elif [ "$status" = 0 ]; then
+    ok "feedback tests never invoked npx"
+  fi
+  rm -rf -- "$test_home"
+  [ "$status" = 0 ] || exit "$status"
+  printf '\n%s passed, %s failed\n' "$pass" "$fail"
+  [ "$fail" = 0 ] || exit 1
+}
+trap finish EXIT
+mkdir "$test_home/bin"
+cat > "$test_home/bin/npx" <<'STUB'
+#!/bin/sh
+printf 'npx %s\n' "$*" >> "${0%/*}/npx.log"
+exit 1
+STUB
+chmod +x "$test_home/bin/npx"
+export PATH="$test_home/bin:$PATH"
+if [ "$(command -v npx)" != "$test_home/bin/npx" ]; then
+  echo "Cannot isolate npx for the feedback tests" >&2
+  exit 1
+fi
+
 skill "$HOME/.cursor/skills/grill-me" grill-me "Ask hard questions."
 # Two separate copies (a --copy install, or by hand); the launcher tests below rely on it.
 for t in "$HOME/.agents/skills" "$HOME/.claude/skills"; do mkdir -p "$t" && cp -R "$REPO"/skills/wd-meta-skill-loop "$t/"; done
@@ -326,7 +352,7 @@ has "conflicting update is reported" "$(msl update grilling --no-fetch)" "with c
 check "apply refuses unresolved conflicts" fails msl update grilling --apply
 has "abort drops the merge" "$(msl update grilling --abort)" "dropped the pending merge"
 has "unmerged upstream is reported" "$(msl status grilling)" "not merged into your version yet"
-has "take-upstream replaces your version" "$(msl update grilling --take-upstream)" "as published"
+has "take-upstream replaces your version" "$(msl update grilling --take-upstream --no-fetch)" "as published"
 has "live is now plain upstream" "$(cat "$HOME/.agents/skills/grilling/SKILL.md")" "Ask exactly one question per round."
 
 echo "fast-forward when you have no refinements"
@@ -610,6 +636,3 @@ has "launcher falls back to another installed copy" "$(msl version)" "0."
 check "launcher now points at that copy" grep -q '.claude/skills/wd-meta-skill-loop" "' "$HOME/.meta-skill-loop/bin/msl"
 rm -rf "$HOME/.claude/skills/wd-meta-skill-loop"
 has "launcher explains how to reinstall" "$(msl status 2>&1 || true)" "npx skills@latest add SoulEvill/wendao-skills --skill wd-meta-skill-loop"
-
-printf '\n%s passed, %s failed\n' "$pass" "$fail"
-[ "$fail" = 0 ]

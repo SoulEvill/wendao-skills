@@ -142,6 +142,7 @@ class WorkspaceTests(unittest.TestCase):
         state = self.home / "private state"
         state.mkdir(mode=0o700)
         self.env["CONTEXT_SESSION_DIR"] = str(state)
+        self.call("check", *self.project, "--expect-map", self.sha)
         self.read("--start", "work", "--task", "assignment")
         self.assertFalse((self.home / ".local").exists())
         self.assertEqual(len(list(state.rglob("work.json"))), 1)
@@ -151,15 +152,36 @@ class WorkspaceTests(unittest.TestCase):
             self.env["CONTEXT_SESSION_DIR"] = bad
             self.call("--start", "reject", reader=True, fail=True)
 
+    def assert_state_rejected(self, state):
+        self.env["CONTEXT_SESSION_DIR"] = str(state)
+        before = set(state.iterdir())
+        with self.subTest(command="check"):
+            self.call("check", *self.project, "--expect-map", self.sha, fail=True)
+        with self.subTest(command="preview"):
+            self.call("--preview", reader=True, fail=True)
+        with self.subTest(command="start"):
+            self.call("--start", "reject", reader=True, fail=True)
+        self.assertEqual(set(state.iterdir()), before)
+
     def test_state_cannot_be_inside_another_registered_worktree(self):
         self.init()
-        linked = self.home / "other task"
-        git(self.app, "worktree", "add", "-q", "--detach", str(linked))
-        state = linked / "state"
+        for repo in (self.app, self.notes):
+            with self.subTest(repo=repo.name):
+                linked = self.home / ("other " + repo.name)
+                git(repo, "worktree", "add", "-q", "--detach", str(linked))
+                state = linked / "nested/state"
+                state.mkdir(parents=True, mode=0o700)
+                self.assert_state_rejected(state)
+
+    def test_state_cannot_be_a_checkout_or_have_a_linked_git_marker(self):
+        self.init()
+        state = self.home / "state"
         state.mkdir(mode=0o700)
-        self.env["CONTEXT_SESSION_DIR"] = str(state)
-        self.call("--start", "reject", reader=True, fail=True)
-        self.assertFalse(list(state.iterdir()))
+        (state / ".git").symlink_to("missing")
+        self.assert_state_rejected(state)
+        (state / ".git").unlink()
+        git(state, "init", "-qb", "main")
+        self.assert_state_rejected(state)
 
     def test_read_only_operator_mount_and_worktree_use_same_external_state(self):
         self.init()
