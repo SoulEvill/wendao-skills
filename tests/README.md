@@ -1,23 +1,36 @@
 # Development tests
 
-Run from the repository root:
+From the repository root, run the full local suite on macOS or Linux.
 
 ```sh
 uv sync --locked
-uv run python scripts/validate_package.py
-uv run python -m unittest discover -s tests/package -v
-uv run python -m unittest discover -s tests/pr_review -v
-bash tests/package.sh
+uv run --locked python scripts/verify.py
 ```
 
-The 16 tests under `package/` cover flat and grouped discovery, unique `wd-` names,
-required skill READMEs, and Markdown links. Code examples are ignored; real broken
-links and links escaping a skill still fail.
+The validator tests under `package/` cover flat and grouped discovery, unique `wd-` names,
+required skill READMEs, Markdown links and Python dependency declarations.
+Every Python file under a skill's `scripts/` needs one PEP 723 script block
+with a list of nonempty dependency strings. Use `dependencies = []` for the
+standard library. This structural check never evaluates the script or resolves dependencies.
+
+Use `uv run --locked python scripts/verify.py --portable` for the smaller native
+check. Both runs fail on an empty or skipped Python suite. For individual failures,
+rerun the printed suite with `uv run --locked python -m unittest discover -s tests/package -v`,
+substituting `tests/pr_review` for review fixtures, or run `bash tests/meta_loop/run.sh`.
+Run `bash tests/package.sh` separately for the networked installer check.
 
 The installation check discovers every catalog skill and compares its installed
 files with the source for Cursor, Claude Code, and Codex. A temporary two-skill
 catalog also exercises flat and grouped installation. It needs network access
 and leaves global skill installations untouched.
+
+## Context and feedback
+
+The context tests in `package/` use committed synthetic notes, temporary Git
+worktrees and simulated GitHub responses. They check selection, replay, task
+boundaries and failure handling. The Meta Skill Loop suite uses a disposable
+home with spaces in the path. It exercises feedback, versions, rollback,
+upstream changes and the installed launcher. Run it with Bash and Git.
 
 ## PR-review fixtures
 

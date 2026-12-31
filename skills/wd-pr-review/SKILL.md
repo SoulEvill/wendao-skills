@@ -61,8 +61,10 @@ Accept `preferences_root` (the directory containing `wd-pr-review/`) and an opti
 be supplied once through applicable repository or host instructions. A host may instead
 provide selected guidance sources with their repository/path scope.
 
-When either form is supplied, read [guidance.md](references/guidance.md). Resolve the
-guidance after identifying the repository and before reviewing. Without external
+When a trusted host associates a checkout with project context, use the mapped
+review procedure in [guidance.md](references/guidance.md). For either form of
+external guidance, read that reference. Resolve guidance after identifying the
+repository and before reviewing. Without external
 guidance, continue the ordinary review with applicable repository instructions.
 Feedback collection, preference updates, and skill adaptation belong to the external
 framework; this skill only loads and applies guidance.

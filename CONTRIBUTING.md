@@ -14,6 +14,28 @@ are separate capabilities.
 Follow the [script conventions](AGENTS.md#scripts-inside-skills) for bundled scripts
 and published tools.
 
+## Propose a change
+
+Open an issue or pull request here with the skill name in the title. Describe
+the smallest example that reproduces the problem, the expected behavior and
+what you tested. Use synthetic examples. Keep feedback logs, chat transcripts,
+workspace maps and credentials private.
+
+For example, a Meta Skill Loop change belongs in
+[skills/wd-meta-skill-loop/](skills/wd-meta-skill-loop/README.md) with a
+regression check in [tests/meta_loop/](tests/meta_loop/run.sh). The standalone
+repository remains available to existing users. Submit new work here so the
+two copies do not require parallel edits.
+
+## Keeping a skill portable
+
+Keep its runtime files together and its tests specific to that skill. A change
+to one skill must work without another catalog skill installed. If a skill
+later needs independent releases, retain its install name and data format,
+move its folder and tests with the license, and verify a fresh install and
+an upgrade from the catalog. Document the new source here before retiring
+the catalog copy. Existing users can then switch on their own schedule.
+
 ## Checks
 
 ```sh
@@ -21,6 +43,7 @@ uv sync --locked
 uv run python scripts/validate_package.py
 uv run python -m unittest discover -s tests/package -v
 uv run python -m unittest discover -s tests/pr_review -v
+bash tests/meta_loop/run.sh
 bash tests/package.sh
 ```
 

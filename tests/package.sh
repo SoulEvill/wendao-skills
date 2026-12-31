@@ -25,12 +25,14 @@ check_install() (
 
   count=0
   while IFS=$'\t' read -r name source_directory; do
-    npx --yes skills@latest add "$install_source" --skill "$name" \
+    npx --yes skills@1.13.1 add "$install_source" --skill "$name" \
       --agent cursor claude-code codex --yes < /dev/null
     # Cursor and Codex share .agents; Claude Code has a separate discovery path.
     for destination in ".agents/skills/$name" ".claude/skills/$name"; do
       test -f "$destination/SKILL.md"
-      diff -r "$source_directory" "$destination"
+      # Local tests can create ignored caches alongside Python sources.
+      test -z "$(find -L "$destination" -name __pycache__ -print)"
+      diff -r -x __pycache__ "$source_directory" "$destination"
     done
     count=$((count + 1))
   done < "$project/skills.tsv"

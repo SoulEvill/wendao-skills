@@ -1,0 +1,51 @@
+# WD Meta Skill Loop
+
+Record feedback when you ask, review a proposed improvement and keep a local
+history of the versions you approve.
+
+## Install
+
+```sh
+npx skills@latest add SoulEvill/wendao-skills --skill wd-meta-skill-loop --agent cursor claude-code codex -g
+```
+
+Install independently of the other catalog skills. The bundled script needs
+Bash 3.2+ and Git. Node.js and npm support the skills CLI and upstream tracking.
+Use the default linked installation so the tools work on the same files.
+
+## Use
+
+- “Log feedback on wd-pr-review. The summary buried the blocking issue.”
+- “Show open feedback for wd-pr-review.”
+- “Propose a refinement and wait for my approval.”
+- “What changed in v2?” or “Undo that change.”
+
+Only explicitly requested feedback is recorded. Starting with msl 0.4.0,
+the default keeps only the entry, even when Claude provides a session ID.
+Use `--session none` for the same behavior on older versions. Only with
+explicit authorization and permitted retention, use `--session current`
+for the active Claude Code conversation or `--session FILE` for a specific
+file. Both copy the entire file. Keep `~/.meta-skill-loop/`
+private. Its contents can include conversation copies. Use separate homes
+for unrelated personal and work accounts. Review the exact text before
+sending anything upstream. Avoid logging private data on a shared host.
+
+Use one version of the tool and a private local workspace per execution
+identity. Keep the workspace on a filesystem that supports exclusive file
+creation and hard links. Feedback IDs have small, empty reservation files in
+`feedback-ids/`. An interrupted write can leave a gap. Keep the reservations
+with the workspace. If a lock times out, confirm all writers have stopped
+before an operator investigates. Do not share a live workspace across hosts.
+
+## Moving from the standalone skill
+
+This package carries the [standalone implementation](https://github.com/SoulEvill/meta-skill-loop/tree/1b5f7869130e387b1cc0f400e44e57b454be02f8)
+and keeps its existing data format. In the same profile, ask the new skill to
+initialize its launcher and show status. Check your existing feedback and
+versions before retiring an old installation. Initialization keeps the data
+directory in place. It does not import history from another host or rename
+managed skills. Avoid using two launchers against one profile.
+
+For diagnostics run `bash scripts/msl --help` from this skill's directory.
+Run `bash scripts/msl init` there to rebind the launcher after an installation
+change. Do not delete your feedback directory during an upgrade.
