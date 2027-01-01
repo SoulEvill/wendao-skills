@@ -45,6 +45,25 @@ After resolving the write error, repair each affected entry with
 `msl feedback mark <fb-id> applied --fixed-in vN` for a confirmed fix or
 `msl feedback mark <fb-id> open` for a confirmed undo.
 
+## Checking and taking updates
+
+For a managed `skills-cli` skill, run `bash scripts/msl update <name> --check`
+from this skill's directory. This checks only local files, the skills CLI lock
+file (`~/.agents/.skill-lock.json`) and recorded history. It cannot tell you
+whether the publisher has a newer release. If an installer already replaced the
+skill, msl records the installed revision in `~/.meta-skill-loop/` and restores
+your saved version in the live folder shared by linked tools. It can also save
+uncommitted edits before stopping. It never runs the installer or applies a new
+version during a check.
+
+With approval, use `bash scripts/msl update <name> --no-fetch` to take an
+already installed or recorded update offline. This applies it directly if you
+have no refinements, or prepares a merge for review. Without `--no-fetch`,
+an update or `--take-upstream` on a clean skill runs
+`npx -y skills@1.13.1 update <name> -g -y`. This can access the network and
+change the global skill, links and lock file. A CLI failure stops msl with a
+nonzero exit. Inspect those files for partial changes before retrying.
+
 ## Moving from the standalone skill
 
 This package carries the [standalone implementation](https://github.com/SoulEvill/meta-skill-loop/tree/1b5f7869130e387b1cc0f400e44e57b454be02f8)

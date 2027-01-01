@@ -66,17 +66,17 @@ Either way the result is a new version, and the feedback the undone versions fix
 
 ## Updates: "is there an update for grilling?", "update grilling", or an upstream note in status
 
-**Just checking:** `msl update <name> --check` records the latest upstream and shows what it changes. Nothing live changes. Summarize it and ask whether to take it.
+**Just checking** with `msl update <name> --check` is local only. It never runs the installer or checks the publisher. If an installer already replaced the live folder, msl records that upstream in local history and restores the user's saved version in the folder. Summarize any pending diff and ask whether to take it. A clean result says only that no local update is pending.
 
-**Taking it:** run `msl update <name>`. It fetches the latest version with the `skills` CLI first (only `skills-cli` skills have updates; changes to any other skill, such as a `git pull`, show up as live edits).
+**Taking an approved update** applies only to `skills-cli` skills. If the update is already installed or recorded, run `msl update <name> --no-fetch`. Use `msl update <name>` only when the user authorizes a global update. On a clean skill this runs `npx -y skills@1.13.1 update <name> -g -y`, which can change live files, links and the installer lock file. If it fails, report the error and inspect for partial changes before retrying.
 - **No refinements:** the update is applied directly as the next version. Report it.
-- **Refinements:** msl prepares a merge **without touching the live skill**. Show `msl diff <name> --merge`, which is what the skill would become.
+- **Refinements:** msl prepares a merge for review with the user's saved version live. Show `msl diff <name> --merge`, which is what the skill would become.
 - **Conflicts listed:** edit the files in `~/.meta-skill-loop/skills/<name>/merge/` to resolve each `<<<<<<<`/`>>>>>>>` section by intent (`msl history <name>` and the feedback say why each refinement exists). Show the result.
 
 Then wait for the user's decision:
 - **Approve:** `msl update <name> --apply -m "<summary>"`. Add `--fixes fb-…` for feedback that the new upstream fixes.
 - **Not now:** `msl update <name> --abort`. Their version stays live.
-- **Take upstream as published, dropping the refinements:** `msl update <name> --take-upstream`. The refinements stay in history.
+- **Take the recorded upstream as published, dropping the refinements:** `msl update <name> --take-upstream --no-fetch`. The refinements stay in history.
 
 ## Stop managing: "remove grill-me from meta-skill-loop"
 

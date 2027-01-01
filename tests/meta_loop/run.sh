@@ -56,11 +56,11 @@ new_home
 test_home="$HOME"
 finish() {
   local status=$?
-  # msl tolerates fetch failures, and negative tests can hide both output and status.
+  # Negative tests can hide both output and status. Catch any unexpected fetch.
   if [ -e "$test_home/bin/npx.log" ]; then
-    bad "feedback tests must not invoke npx" "$(cat "$test_home/bin/npx.log")" >&2
+    bad "unexpected npx invocation" "$(cat "$test_home/bin/npx.log")" >&2
   elif [ "$status" = 0 ]; then
-    ok "feedback tests never invoked npx"
+    ok "only explicit fetch tests invoked the npx stub"
   fi
   rm -rf -- "$test_home"
   [ "$status" = 0 ] || exit "$status"
@@ -71,9 +71,14 @@ trap finish EXIT
 mkdir "$test_home/bin"
 cat > "$test_home/bin/npx" <<'STUB'
 #!/bin/sh
+if [ -n "${TEST_NPX_EXIT:-}" ]; then
+  printf 'npx %s\n' "$*" >> "${0%/*}/update.log"
+  exit "$TEST_NPX_EXIT"
+fi
 printf 'npx %s\n' "$*" >> "${0%/*}/npx.log"
 exit 1
 STUB
+unset TEST_NPX_EXIT
 chmod +x "$test_home/bin/npx"
 export PATH="$test_home/bin:$PATH"
 if [ "$(command -v npx)" != "$test_home/bin/npx" ]; then
@@ -408,21 +413,44 @@ echo "fast-forward when you have no refinements"
 skill "$HOME/.agents/skills/plain" plain "v one"
 lock plain 111111111111
 msl add plain >/dev/null
+out="$(msl update plain --check)"
+has "a clean check reports its local scope" "$out" "local only"
+lacks "a local check makes no remote freshness claim" "$out" "up to date"
+check "check cannot be combined with a fetch mode" fails msl update plain --check --take-upstream
+out="$(TEST_NPX_EXIT=0 msl update plain)"
+has "a successful fetch can report no changes" "$out" "up to date"
+check "fetch runs the pinned installer once for the named skill" test "$(cat "$HOME/bin/update.log")" = "npx -y skills@1.13.1 update plain -g -y"
+if out="$(TEST_NPX_EXIT=17 msl update plain 2>&1)"; then
+  bad "failed fetch must exit nonzero" "$out"
+else
+  ok "failed fetch exits nonzero"
+fi
+has "fetch error identifies the CLI failure" "$out" "skills CLI update failed for plain (exit 17)"
+lacks "failed fetch cannot report success" "$out" "up to date"
 skill "$HOME/.agents/skills/plain" plain "v two"
 lock plain 222222222222
 has "update without refinements applies directly" "$(msl update plain --no-fetch)" "you had no refinements to merge"
 has "fast-forwarded content is live" "$(cat "$HOME/.agents/skills/plain/SKILL.md")" "v two"
 skill "$HOME/.agents/skills/plain" plain "v two and a half"
 lock plain 252525252525
-out="$(msl update plain --no-fetch --check)"
-has "update --check reports without applying" "$out" "Nothing was changed"
+out="$(msl update plain --check)"
+has "check reports restoring the live skill after an install" "$out" "restored"
+has "check recommends taking the reviewed revision offline" "$out" "msl update plain --no-fetch"
 has "update --check shows what upstream changed" "$out" "+v two and a half"
 has "check leaves your version live" "$(cat "$HOME/.agents/skills/plain/SKILL.md")" "v two"
 lacks "check does not apply upstream" "$(cat "$HOME/.agents/skills/plain/SKILL.md")" "half"
+has "offline check still shows recorded upstream" "$(msl update plain --no-fetch --check)" "+v two and a half"
+if out="$(TEST_NPX_EXIT=17 msl update plain 2>&1)"; then
+  bad "failed fetch must not take recorded upstream" "$out"
+else
+  ok "failed fetch stops before taking recorded upstream"
+fi
+check "failed fetch preserves the current version" test "$(version_of plain)" = v2
+has "explicit offline update can take recorded upstream" "$(msl update plain --no-fetch)" "updated to upstream 252525252525"
 skill "$HOME/.agents/skills/plain" plain "v three"
 lock plain 333333333333
-has "a second update without refinements also applies directly" "$(msl update plain --no-fetch)" "you had no refinements to merge"
-has "second fast-forward is live" "$(cat "$HOME/.agents/skills/plain/SKILL.md")" "v three"
+has "another update without refinements also applies directly" "$(msl update plain --no-fetch)" "you had no refinements to merge"
+has "the latest fast-forward is live" "$(cat "$HOME/.agents/skills/plain/SKILL.md")" "v three"
 check "own skills have no upstream" fails msl update grill-me
 
 echo "send upstream: the patch carries binary files; a PR starts from upstream, not the fork"
@@ -505,7 +533,7 @@ has "parallel feedback gets distinct ids" "$(find "$HOME/.meta-skill-loop/skills
 lacks "parallel calls don't see phantom edits" "$(cat "$HOME/.meta-skill-loop/skills/tooling/feedback"/*.md)" "+edits"
 has "and the skill is still clean" "$(state_of tooling)" "clean"
 
-# `npx skills update` has no --copy: it reinstalls the Claude Code copy as a link
+# The skills CLI update has no --copy: it reinstalls the Claude Code copy as a link
 # into ~/.agents/skills. The one folder stays the one folder.
 skill "$HOME/.agents/skills/relinked" relinked "Base."
 skill "$HOME/.claude/skills/relinked" relinked "Base."

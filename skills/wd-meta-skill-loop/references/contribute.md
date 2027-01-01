@@ -6,7 +6,7 @@ Offer the user's refinements of a skill back to its source, as an issue or a pul
 
 1. **Check there's something to send.**
    - `msl status <name>`: the kind must be `skills-cli`; only those have a known source. For any other skill, show `msl diff <name> v1` so the user can share the change their own way, and stop.
-   - `msl update <name> --check`. If upstream has changed, take the update first (Updates, in SKILL.md), or the patch would undo the author's newer changes.
+   - Run `msl update <name> --check` for locally installed or recorded updates. It cannot verify remote freshness. If an update is pending, get approval to take it first (Updates in SKILL.md) so the patch preserves the author's changes.
    - `msl diff <name> --upstream`. Its header names the source repo and the skill's folder in it; the rest is the user's changes as a patch. If there's no change, there's nothing to send.
 
 2. **Issue or pull request.** Recommend an issue unless the user asked for a PR: it needs no fork, and many authors prefer to make the change themselves. A PR needs the GitHub CLI (`gh auth status` succeeds).
