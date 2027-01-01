@@ -5,8 +5,10 @@ history of the versions you approve.
 
 ## Install
 
+Run this from the root of the reviewed catalog checkout.
+
 ```sh
-npx skills@latest add SoulEvill/wendao-skills --skill wd-meta-skill-loop --agent cursor claude-code codex -g
+npx skills@1.13.1 add "$PWD" --skill wd-meta-skill-loop --agent cursor claude-code codex -g
 ```
 
 Install independently of the other catalog skills. The bundled script needs

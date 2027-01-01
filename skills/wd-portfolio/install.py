@@ -1,3 +1,7 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
 """Install native workflows from a reviewed release. No settings or DB edits."""
 import argparse
 import json

@@ -581,7 +581,7 @@ for d in "$1" "\$HOME/.agents/skills/wd-meta-skill-loop" "\$HOME/.cursor/skills/
          "\$HOME/.claude/skills/wd-meta-skill-loop" "\$HOME/.codex/skills/wd-meta-skill-loop"; do
   if [ -f "\$d/scripts/msl" ]; then exec "\${MSL_BASH:-bash}" "\$d/scripts/msl" "\$@"; fi
 done
-echo "msl: the meta-skill-loop skill is not installed. Install it: npx skills@latest add SoulEvill/wendao-skills --skill wd-meta-skill-loop -g" >&2
+echo "msl: the meta-skill-loop skill is not installed. From the reviewed catalog checkout, run npx skills@1.13.1 add . --skill wd-meta-skill-loop -g" >&2
 exit 1
 EOF
 }
@@ -644,9 +644,9 @@ leftover_notes() {
         case "$NL$real$NL" in *"$NL$phys$NL"*) continue ;; esac
         out="${out}note: $n ($(tilde "$entry"), a link to $(tilde "$phys")) is left over from meta-skill-loop 0.2, now one skill. Remove just the link: rm $(tilde "$entry"). $(tilde "$phys") itself is kept.$NL"
       elif in_user_root "$entry"; then
-        out="${out}note: $n ($(tilde "$entry")) is left over from meta-skill-loop 0.2, now one skill. Remove it: npx skills@latest remove $n -g$NL"
+        out="${out}note: $n ($(tilde "$entry")) is left over from meta-skill-loop 0.2, now one skill. Remove it: npx skills@1.13.1 remove $n -g$NL"
       else
-        out="${out}note: $n ($(tilde "$entry")) is left over from meta-skill-loop 0.2, now one skill. Delete that folder, or run npx skills@latest remove $n in that project.$NL"
+        out="${out}note: $n ($(tilde "$entry")) is left over from meta-skill-loop 0.2, now one skill. Delete that folder, or run npx skills@1.13.1 remove $n in that project.$NL"
       fi
     done <<EOF
 $(install_paths "$n")

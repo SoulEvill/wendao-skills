@@ -9,12 +9,16 @@ uv run --locked python scripts/verify.py
 
 The validator tests under `package/` cover flat and grouped discovery, unique `wd-` names,
 required skill READMEs, Markdown links and Python dependency declarations.
-Every Python file under a skill's `scripts/` needs one PEP 723 script block
+Every Python file at a skill root or under its `scripts/` needs one PEP 723 script block
 with a list of nonempty dependency strings. Use `dependencies = []` for the
 standard library. This structural check never evaluates the script or resolves dependencies.
 
 Use `uv run --locked python scripts/verify.py --portable` for the smaller native
-check. Both runs fail on an empty or skipped Python suite. For individual failures,
+check. Empty suites and unexpected skips fail verification. The default full run
+reports two skipped native portfolio tests. To exercise the TypeScript workflows
+on disposable local T3 servers, supply a trusted CLI explicitly with
+`uv run --locked python scripts/verify.py --t3 /absolute/path/to/t3`.
+That mode fails on any skip and never uses the live provider profile. For individual failures,
 rerun the printed suite with `uv run --locked python -m unittest discover -s tests/package -v`,
 substituting `tests/pr_review` for review fixtures, or run `bash tests/meta_loop/run.sh`.
 Run `bash tests/package.sh` separately for the networked installer check.

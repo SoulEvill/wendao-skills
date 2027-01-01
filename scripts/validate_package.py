@@ -142,7 +142,7 @@ def check_skill(directory):
             continue
         if path.is_file() and path.suffix == ".md":
             errors.extend(check_links(path, directory))
-        if path.is_file() and path.suffix == ".py" and path.is_relative_to(directory / "scripts"):
+        if path.is_file() and path.suffix == ".py" and (path.parent == directory or path.is_relative_to(directory / "scripts")):
             errors.extend(check_script(path))
     interface = directory / "agents" / "openai.yaml"
     if interface.exists() and interface.resolve().is_relative_to(directory.resolve()):

@@ -8,8 +8,10 @@ author's working note.
 
 ## Install
 
+Run this from the root of the reviewed catalog checkout.
+
 ```sh
-npx skills@latest add SoulEvill/wendao-skills --skill wd-project-context --agent cursor claude-code codex -g
+npx skills@1.13.1 add "$PWD" --skill wd-project-context --agent cursor claude-code codex -g
 ```
 
 Install once per trusted execution environment. Remove `-g` for a project install.

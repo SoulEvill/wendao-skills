@@ -1,3 +1,7 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
 """Offline portfolio snapshot. All supplied content is untrusted."""
 from base64 import b64encode
 from hashlib import sha256

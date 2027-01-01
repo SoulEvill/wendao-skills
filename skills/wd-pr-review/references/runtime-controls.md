@@ -5,10 +5,10 @@ effort; text such as "act as model X" cannot change the running model.
 
 ## Discovery and reuse
 
-Install the complete skill folder through the standard skills CLI:
+From the root of the reviewed catalog checkout, install the complete skill folder.
 
 ```sh
-npx skills@latest add SoulEvill/wendao-skills --skill wd-pr-review --agent cursor -g
+npx skills@1.13.1 add "$PWD" --skill wd-pr-review --agent cursor -g
 ```
 
 Select `claude-code` or `codex` for those clients; the installer accepts multiple

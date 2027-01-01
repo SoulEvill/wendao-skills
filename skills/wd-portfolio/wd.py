@@ -1,3 +1,7 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
 """Approved local T3 CLI adapter. Never fetch messages or execute record contents."""
 import argparse
 import collections
@@ -139,18 +143,23 @@ def snapshot(config,spec=None):
     listed=dict(threads)
     # Outstanding reservations have no worker evidence until they return.
     in_flight=collections.defaultdict(list)
-    finished={f["id"] for xs in facts.values() for f in xs}
+    # Event names are unique per item. A retry is a different run and the
+    # coordinator must reconcile a failed attempt against its original revision.
+    recorded={(k,str(f["revision"]),f["id"]) for k,xs in facts.items() for f in xs}
     prefix="portfolio-receipt/v1/assignment/"
     for entry in call(config,"store","list",prefix):
         run=entry["key"][len(prefix):]
-        key=entry["value"].split("@")[0]
-        if "assignment-"+run in finished or key not in rows or rows[key]["state"]=="Done":
+        key,revision=entry["value"].rsplit("@",1)
+        if (key,revision,"assignment-"+run) in recorded or key not in rows or rows[key]["state"]=="Done":
             continue
         try:
             info=call(config,"show",run)
+            if (info["run"]["status"] in ("failed","cancelled") and
+                    (key,revision,"reconciled-"+run) in recorded):
+                continue
             in_flight[key].extend(s["threadId"] for s in info["steps"] if s.get("threadId"))
             if info["run"]["status"] not in ("running","waiting"):
-                gaps.append(key+" · assignment without evidence · "+info["run"]["status"])
+                gaps.append(key+" · assignment without evidence · "+info["run"]["status"]+" · "+run+"@"+revision)
         except (ValueError,subprocess.SubprocessError,KeyError):
             gaps.append(key+" · assignment unavailable")
     ids={e["thread"] for xs in facts.values() for e in xs}

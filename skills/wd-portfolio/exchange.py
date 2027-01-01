@@ -1,3 +1,7 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
 """Make or validate a single status line. No network access or implicit trust."""
 import argparse
 import re

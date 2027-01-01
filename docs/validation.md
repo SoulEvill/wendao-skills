@@ -73,6 +73,23 @@ These are upstream references. No third-party skill is bundled.
 
 ## Executed checks
 
+### Five-skill candidate on Apple silicon, January 1, 2027
+
+At b41e974, Python 3.12.8 passed 85 package tests, 19 review tests, the
+simulator check and 246 feedback checks. The ordinary offline suite ran
+38 portfolio tests and skipped both native server exercises. A separate
+run with `PORTFOLIO_TEST_T3` set to the absolute T3 0.1.18 CLI ran all 40
+portfolio tests without skips. The installation check compared individual
+and combined installs in temporary projects. It did not sign into clients.
+
+The native exercises use disposable servers to check workflow state,
+concurrent updates, holds, restart recovery, assignment refusals and a
+manual exchange between isolated profiles. They do not prove successful
+model-based investigation, live account permissions or external delivery.
+The standard CI job does not provision T3. Re-run the [native checks](../tests/README.md)
+on the proposed commit and record its results separately. Linux and Windows
+support require their own native results.
+
 ### Four-skill candidate on Apple silicon, December 30, 2026
 
 A clean installer check compared four independently installed packages for

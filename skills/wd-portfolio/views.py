@@ -1,3 +1,7 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
 """Read-only projections. Layout describes ordering and links only. T3 owns all status."""
 import json
 from pathlib import Path

@@ -1,3 +1,7 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
 """Read only the configured projects' T3 thread lists. Returned text is untrusted."""
 
 from collections import Counter

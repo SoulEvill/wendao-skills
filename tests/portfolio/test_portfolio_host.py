@@ -17,6 +17,33 @@ class Host(unittest.TestCase):
         self.addCleanup(t.cleanup)
         self.path=Path(t.name).resolve()
 
+    def test_failed_attempt_needs_its_own_reconciliation(self):
+        rows = {k: dict(id=k, state="Active", threads=[]) for k in ("DOC-1", "DOC-2")}
+        def fact(event, revision=2):
+            return dict(id=event, revision=revision, at="2027-01-01", thread="")
+        facts = {"DOC-1": [fact("assignment-retry")], "DOC-2": [fact("assignment-first")]}
+        config = dict(cli="test", projects={}, bindings={})
+        failed = dict(run=dict(status="failed"), steps=[])
+        reservations = [dict(key="portfolio-receipt/v1/assignment-"+k, value="DOC-1@2")
+                        for k in ("first", "retry")]
+        def call(_, *args):
+            if args[0] == "store":
+                return reservations
+            self.assertEqual(args, ("show", "first"))
+            return failed
+        with patch.object(wd, "records", return_value=(rows, facts)), \
+             patch.object(wd.observe, "observe", side_effect=lambda *a, **kw: ({}, {}, [])), \
+             patch.object(wd.observe, "delegated", return_value={}), \
+             patch.object(wd.views, "enrich", side_effect=lambda v, *a: v), \
+             patch.object(wd, "call", side_effect=call):
+            self.assertTrue(wd.snapshot(config)["failures"])
+            facts["DOC-1"].append(fact("reconciled-first", 1))
+            self.assertTrue(wd.snapshot(config)["failures"])
+            facts["DOC-1"].append(fact("reconciled-first"))
+            self.assertEqual(wd.snapshot(config)["failures"], [])
+            failed["run"]["status"] = "completed"
+            self.assertTrue(wd.snapshot(config)["failures"])
+
     def test_private_view_fails_closed(self):
         f=self.path/"wd-portfolio-view.json"
         cfg=dict(view=str(f))
