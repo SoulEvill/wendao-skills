@@ -1,11 +1,13 @@
+import io
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[2] / "skills" / "wd-portfolio"))
-import dashboard, views
+import dashboard, views, wd
 
 
 def item(k,state="Ready"):
@@ -90,6 +92,43 @@ class LocationTests(unittest.TestCase):
                  path="docs/setup.md", skill=""),
         ]
         self.spec = dict(categories={"T": "Tooling"}, locations={"T-1": self.targets})
+
+    def test_live_views_survive_bad_optional_roadmap(self):
+        row = item("T-1", "Decision")
+        with tempfile.TemporaryDirectory() as root, patch.object(wd, "select_home"), \
+             patch.object(wd, "scope", return_value="Feature"), patch.object(views, "checkout", return_value={}), \
+             patch.object(wd.observe, "observe", side_effect=lambda *a, **kw: ([], {}, ["Thread gap"])), \
+             patch.object(wd.observe, "delegated", return_value={}), \
+             patch.object(wd, "call", side_effect=lambda _, *args: (
+                 [dict(key=wd.ROOT+"item/T-1", value=row)] if args[-1] == wd.ROOT else [])):
+            profile = Path(root).resolve() / "profile"
+            profile.write_text(json.dumps(dict(coordinator="Feature", projects={"Feature":root}, cli="test", bindings={})))
+            profile.chmod(0o600)
+            layout = profile.with_name("wd-roadmap.json")
+
+            def read(action):
+                with patch.object(sys, "argv", ["wd.py", "--profile", str(profile), action]), \
+                     patch.object(sys, "stdout", new_callable=io.StringIO) as output:
+                    wd.main()
+                    return output.getvalue()
+
+            layout.write_text(json.dumps(dict(version=1, **self.spec)))
+            valid = json.loads(read("snapshot"))
+            self.assertEqual(valid["items"][0]["locations"], self.targets)
+            self.assertEqual(valid["failures"], ["Thread gap"])
+            for broken in ("{", '{"version":1,"tracks":[{}]}', '{"version":1,"related":null}',
+                           '{"version":1,"after":{"T-1":[42]}}'):
+                layout.write_text(broken)
+                for action in ("status", "snapshot", "html", "repos"):
+                    with self.subTest(broken=broken, action=action):
+                        output = read(action)
+                        for text in ("T-1", "Decision", "Thread gap", "Roadmap metadata unavailable"):
+                            self.assertIn(text, output)
+                        if action == "snapshot":
+                            self.assertEqual(json.loads(output)["items"], [row])
+            profile.write_text("{")
+            with self.assertRaises(json.JSONDecodeError):
+                read("status")
 
     def test_lookup_keeps_multiple_targets_and_does_not_infer_from_project(self):
         rows = [item("T-1", "Done"), item("T-2")]

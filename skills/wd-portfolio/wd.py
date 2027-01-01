@@ -301,7 +301,13 @@ def main():
         print(views.report(data))
         return
     elif args.action in ("snapshot","html","status","repos"):
-        v=snapshot(config,views.layout(args.profile))
+        try:
+            spec=views.layout(args.profile)
+        except (ValueError,OSError,RuntimeError):
+            spec=None
+        v=snapshot(config,spec)
+        if spec is None:
+            v["failures"].append(views.ROADMAP_GAP)
         if args.action=="repos":
             print(views.repositories(v))
             return

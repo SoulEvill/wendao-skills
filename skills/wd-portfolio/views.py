@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 import subprocess
 
+ROADMAP_GAP = "Roadmap metadata unavailable. Check the private wd-roadmap.json."
+
 DEFINITIONS = {
  "Inbox": "Captured idea. Scope and priority are undecided.",
  "Ready": "Scoped and available to start when authorized capacity is free.",
@@ -139,7 +141,16 @@ def checkout(path):
 
 
 def enrich(view, spec, projects, listed):
-    view["roadmap"], gaps = plan(view["items"],spec)
+    try:
+        for field in ("after", "related"):
+            for ids in spec.get(field, {}).values():
+                if not isinstance(ids, list) or not all(isinstance(key, str) for key in ids):
+                    raise ValueError("Expected a list of work IDs")
+        view["roadmap"], gaps = plan(view["items"],spec)
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        spec = {}
+        view["roadmap"], gaps = plan(view["items"], spec)
+        gaps.append(ROADMAP_GAP)
     view["failures"].extend(gaps)
     view["failures"].extend(annotate(view["items"], spec))
     view["threadIndex"] = list(listed.values())
