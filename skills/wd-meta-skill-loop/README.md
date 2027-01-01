@@ -56,6 +56,11 @@ your saved version in the live folder shared by linked tools. It can also save
 uncommitted edits before stopping. It never runs the installer or applies a new
 version during a check.
 
+An installer can exit successfully without finding an installation. If the live
+content is unchanged, msl cannot verify remote freshness. It stops before
+applying any older pending update. Inspect the local diff and lock file before
+choosing whether to take a recorded version.
+
 With approval, use `bash scripts/msl update <name> --no-fetch` to take an
 already installed or recorded update offline. This applies it directly if you
 have no refinements, or prepares a merge for review. Without `--no-fetch`,

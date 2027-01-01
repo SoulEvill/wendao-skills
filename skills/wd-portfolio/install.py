@@ -24,7 +24,7 @@ def definition(projects, model=None, pulse=False, limit=2, view=None):
             raise ValueError("Use a pre-existing private directory for the coordinator view")
         if path.parent.stat().st_mode & 0o077:
             raise ValueError("Projection directory must be owner-only")
-    source = Path(__file__).with_name("wd-portfolio.ts").read_text()
+    source = Path(__file__).with_name("wd-portfolio.ts").read_text(encoding="utf-8")
     return (source.replace("/*PRIVATE_VIEW*/null",json.dumps(view)).replace("/*REGISTERED_PROJECTS*/{}", json.dumps(projects, sort_keys=True))
             .replace("/*WIP_LIMIT*/2", str(limit))
             .replace("/*PULSE*/[]", '[every("6 hours")]' if pulse else '[]')

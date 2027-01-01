@@ -418,7 +418,8 @@ has "a clean check reports its local scope" "$out" "local only"
 lacks "a local check makes no remote freshness claim" "$out" "up to date"
 check "check cannot be combined with a fetch mode" fails msl update plain --check --take-upstream
 out="$(TEST_NPX_EXIT=0 msl update plain)"
-has "a successful fetch can report no changes" "$out" "up to date"
+has "no-op installer cannot prove remote freshness" "$out" "remote freshness unverified"
+lacks "no-op installer avoids a freshness claim" "$out" "up to date"
 check "fetch runs the pinned installer once for the named skill" test "$(cat "$HOME/bin/update.log")" = "npx -y skills@1.13.1 update plain -g -y"
 if out="$(TEST_NPX_EXIT=17 msl update plain 2>&1)"; then
   bad "failed fetch must exit nonzero" "$out"
@@ -446,6 +447,13 @@ else
   ok "failed fetch stops before taking recorded upstream"
 fi
 check "failed fetch preserves the current version" test "$(version_of plain)" = v2
+if out="$(TEST_NPX_EXIT=0 msl update plain 2>&1)"; then
+  bad "no-op fetch must not apply an older recorded version" "$out"
+else
+  ok "no-op fetch cannot silently apply recorded upstream"
+fi
+has "no-op with recorded update requires review" "$out" "review the recorded update"
+check "no-op fetch preserves the current version" test "$(version_of plain)" = v2
 has "explicit offline update can take recorded upstream" "$(msl update plain --no-fetch)" "updated to upstream 252525252525"
 skill "$HOME/.agents/skills/plain" plain "v three"
 lock plain 333333333333

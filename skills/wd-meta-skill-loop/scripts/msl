@@ -1295,6 +1295,16 @@ cmd_update() {
       || die "skills CLI update failed for $name (exit $?). Check the installed files and lock file before retrying."
     use_skill "$name"
     state="$(skill_state "$name")"
+    # The CLI can exit zero even when it found no matching installation.
+    case "$state" in
+      upstream) ;;
+      clean)
+        g merge-base --is-ancestor upstream mine ||
+          die "No new installed content. Use msl update $name --check to review the recorded update first."
+        printf '%s: installed content unchanged, remote freshness unverified.\n' "$name"
+        return 0 ;;
+      *) die "Cannot verify the updated files for $name. Inspect the live folder and lock file." ;;
+    esac
   fi
 
   # 2. Record it, and put your version back in the folder.
