@@ -12,6 +12,8 @@ for the acceptance test.
 This is the home for new work on these skills. Each folder can be installed
 on its own. To propose a fix, see [Contributing](CONTRIBUTING.md).
 
+For the optional T3 dashboard, start with the [coordinator handoff](docs/coordination.md). Use a separate local profile and store per environment.
+
 ## Install
 
 Requires Node.js/npm and Git. Installing from a private repository also requires
@@ -82,6 +84,7 @@ Skill names use `wd-` (Wendao), for example `/wd-pr-review`.
 
 | Skill | What it does |
 | --- | --- |
+| [wd-portfolio](skills/wd-portfolio/README.md) | Optional T3 coordinator for roadmaps, evidence, holds and delivery acknowledgments. |
 | [wd-workspace](skills/wd-workspace/README.md) | Registers a portable map, checks routing and verifies local review evidence. |
 | [wd-project-context](skills/wd-project-context/README.md) | Selects guidance from a registered Git workspace and pins a handoff across threads. |
 | [wd-pr-review](skills/wd-pr-review/README.md) | Reviews PRs across nine axes with Standard or Deep investigation, scoped repository guidance, and a draft before publishing. |

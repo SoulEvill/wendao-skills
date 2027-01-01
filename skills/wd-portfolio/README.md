@@ -1,0 +1,121 @@
+# T3 portfolio
+
+Version 1 records, version 2 workflow definitions. Tested on T3 Code 0.1.18.
+Use the portable folder with a separate approved profile per server. No dependency
+on Jira, a particular repository host, a personal account or mobile connectivity.
+
+## Deployment
+
+Use Python 3.11+, Git and a reviewed local T3 CLI on a POSIX host. If the
+host does not permit a workflow, stop at the offline checks. The CLI and
+server must use the same local home. Review changes on a staging server
+before an upgrade. No running server, profile, token or database ships here.
+
+1. Review the source, including the TypeScript executed with server permissions.
+   Enable Workflows on the selected T3 server. Keep trusted profiles and workflow
+   definitions outside worktrees, writable only by the host owner. The host and
+   all readers of the server-wide store must be in the same trust boundary.
+2. Configure an owner-only profile at `$HOME/.config/wd-portfolio.json` on the
+   approved host. Set absolute paths, get project IDs by registering the projects
+   in T3 and reading their thread listings. Bind only the intended projects.
+   The CLI must target this same T3 home. Use the approved T3 binary directly. Leave model unset to inherit project
+   defaults. Start with pulse disabled. Only set view for an approved private
+   directory (0700) whose readers may see all management summaries.
+3. Check the profile first with `python3 -IB install.py --check "$HOME/.config/wd-portfolio.json"`.
+   Verify the project IDs and source identity independently. Then run
+   `python3 -IB install.py "$HOME/.config/wd-portfolio.json"` from this
+   reviewed copy. It creates a definition or checks for an exact match. Explicitly
+   review upgrades, bump the affected versions, keep old definitions available
+   while their runs are open and preserve the server state for recovery.
+4. Install this folder under the approved skills directory as `wd-portfolio`.
+   Use the coordinator checkout to run `python3 -IB /trusted/wd-portfolio/wd.py pulse`.
+   Create one synthetic item using SKILL.md and verify it with get, then test
+   stale writes, intervention and readback before connecting real data.
+
+Example profile with fictional values
+
+```json
+{
+  "home": "/srv/team/t3",
+  "workflows": "/srv/team/t3/workflows",
+  "cli": "/opt/approved/bin/t3",
+  "coordinator": "Docs",
+  "projects": {"Docs": "/srv/team/docs"},
+  "bindings": {"Docs": "registered-project-id"},
+  "limit": 2,
+  "view": "/srv/team/private/wd-portfolio-view.json",
+  "pulse": false
+}
+```
+
+The `view` setting is required for offline coordinator reads and the text roadmap. It is the full path to a file named `wd-portfolio-view.json`.
+Create its parent directory first with mode 0700. Keep the profile file at mode 0600.
+T3 replaces it after successful writes and every pulse. It omits evidence
+bodies, thread IDs, provider transcripts and credentials. The owner and next
+action still contain private information. It is a timestamped projection.
+Refresh it after direct administrative changes. A failed publish may leave a
+committed change and a stale projection. Inspect the run, read the live item and
+resume the original failed step. Do not blindly launch a replacement.
+
+## Use the installed coordinator
+
+After approval, use the standard CLI with the reviewed local checkout as
+its source. Install only for the approved account and clients. For example,
+from the release root with the approved version of the CLI available locally
+run `npx --offline skills@1.13.1 add . --skill wd-portfolio --agent codex -g`.
+Pin the installed bytes and check them before use. Keep the profile and
+workflow outside editable project checkouts.
+
+In the coordinator checkout, run the installed `wd.py` with `python3 -IB`
+and a command from [SKILL.md](SKILL.md). Start with a local smoke item.
+Use `pulse` to refresh, `roadmap` for sequencing, `repos` for activity and
+`html` for an offline export in an owner-only directory under umask 077.
+Ask the pinned thread for a fresh reply. The pulse never edits old messages.
+For authorized acknowledgments see [status exchange](exchange.md).
+
+The optional private `wd-roadmap.json` beside the profile groups work by
+ID without duplicating status. For example, after creating DOC-1 use
+
+```json
+{"version":1,"tracks":[{"name":"Pilot","goal":"Verify one change","phases":[{"name":"Check","items":["DOC-1"]}]}],"after":{},"related":{}}
+```
+
+Unmapped items remain visible. A missing ID is a coverage gap. The optional
+`after` map lists prerequisite IDs by task. It guides planning without
+authorizing or scheduling any execution.
+
+## Authority and concurrency
+
+The T3 store holds one item per ID and append-only evidence by event ID.
+Priority or scope changes use the current revision. Hold takes precedence over a
+concurrent update. Releasing a hold waits for an explicit T3 answer. Children
+must be resolved before closing a parent. A worker can attach earlier evidence
+without closing the current revision. A hold blocks future dispatch reservations.
+Already reserved work, paused runs and manual T3 launches need separate attention.
+Check them before resuming anything. Never consider a passing test a merge grant.
+
+The workflow stores are shared by privileged callers. Project checks prevent
+routing mistakes. They do not create per-row authorization. T3 administrators can
+change the underlying records. Never place untrusted contributors on an owner
+server. Use separate environments when permissions differ. Keep secrets in the
+approved runtime. A workflow agent runs supervised and receives a read-only
+instruction. Its prompt does not enforce file or network isolation. Use managed
+runners for execution requiring those controls.
+
+One project is the primary execution target for an item. Other projects can
+contribute via linked threads and evidence. Use a child item to delegate into
+another project. Logical categories without a matching binding can be tracked
+without execution. The selected project model is optional. No external writes,
+PR approvals, webhook, network polling or automatic merges are configured.
+A six-hour pulse when enabled checks owner decisions, waits, holds and active
+items without links or with a plan older than one day. It makes no model calls.
+Its first scheduled run is one interval after loading. It requires an online
+server. There is no background delivery to an external chat.
+
+## Verification and recovery
+
+Run the tests from the repository root. Set PORTFOLIO_TEST_T3 to an absolute T3
+binary to exercise a disposable server including simulated release of a synthetic
+hold. No personal session is reused. Never point a disposable test at live state.
+Preserve T3's supported server backup before upgrades. Recover on a separate
+server first. Never write directly to T3's SQLite files. A static export cannot restore later evidence.

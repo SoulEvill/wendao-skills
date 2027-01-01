@@ -31,7 +31,7 @@ Keep generic fixes in the public skill home. Use internal preferences, scoped no
 
 ## 3. Prove the portable tools offline
 
-Use a trusted clean checkout of the supplied handoff commit. Verify its full Git ID against the owner's pinned link or an independently approved record. The four skill folders match [public baseline bd3e983](https://github.com/SoulEvill/wendao-skills/tree/bd3e98369e67d055a4a3f0f94f52c9063252f783/skills). This branch adds only this guide and a synthetic test. Inspect the test before execution. Use macOS or Linux, Python 3.11+ and Git supporting `worktree list --porcelain -z`. Choose scratch outside any Git checkout. Run from the handoff root in a clean shell without inherited context overrides.
+Use a trusted clean checkout of the supplied handoff commit. Verify its full Git ID against the owner's pinned link or an independently approved record. The four skill folders match [public baseline bd3e983](https://github.com/SoulEvill/wendao-skills/tree/bd3e98369e67d055a4a3f0f94f52c9063252f783/skills). This branch also offers a separate [T3 coordinator](coordination.md). The original four skills remain unchanged. Inspect the test before execution. Use macOS or Linux, Python 3.11+ and Git supporting `worktree list --porcelain -z`. Choose scratch outside any Git checkout. Run from the handoff root in a clean shell without inherited context overrides.
 
 ```sh
 git rev-parse HEAD

@@ -53,14 +53,37 @@ def trial(skills, root):
     def texts(packet):
         return [d["text"] for d in packet["documents"]]
 
+    clock = "evaluation/simulator/clock.py"
+    terms, boundary = "packs/shared/terms.md", "packs/simulator/boundaries.md"
+
+    def check_simulator(repo, launch, review):
+        base = git(repo, "rev-parse", "HEAD")
+        put(repo, clock, "clock = 1\n")
+        commit(repo)
+        args = [*review, "--base", base, "--head", git(repo, "rev-parse", "HEAD")]
+        scope = call(*args, "--paths-only", launch=launch)
+        require(scope["changed"] == [clock] and scope["documents"] == [terms, boundary],
+                "Expected shared terms followed by simulator boundaries")
+        packet = read(repo, launch, "--session", "trial", "--changed", clock)
+        require([d["path"] for d in packet["documents"]] == [terms, boundary],
+                "Wrong simulator brief")
+        incomplete = dict(packet, documents=packet["documents"][:1])
+        reason = call(*args, "--emit", launch=launch, data=json.dumps(incomplete), denied=True)
+        require("Review evidence does not match scope" in reason, "Wrong reason for missing guidance")
+        result = call(*args, "--emit", launch=launch, data=json.dumps(packet))
+        require(result["verified"] and result["evidence"] == packet, "Wrong simulator evidence")
+        print("Simulator review verified both documents and refused shared terms alone")
+
     def check_review(repo, launch, project, pin):
+        review = [gate, "review", "--repo", repo, "--project", project,
+                  "--revision", pin["revision"], "--expect-map", launch["CONTEXT_EXPECT_MAP"],
+                  "--session", "trial"]
+        check_simulator(repo, launch, review)
         base = git(repo, "rev-parse", "HEAD")
         put(repo, "src/view.py", "# changed")
         commit(repo)
         head = git(repo, "rev-parse", "HEAD")
-        args = [gate, "review", "--repo", repo, "--project", project, "--base", base,
-                "--revision", pin["revision"], "--expect-map", launch["CONTEXT_EXPECT_MAP"],
-                "--session", "trial"]
+        args = [*review, "--base", base]
         paths = call(*args, "--head", head, "--paths-only", launch=launch)["changed"]
         require(paths == ["src/view.py"], "Unexpected comparison")
         selection = ["--session", "trial", *["--changed=" + p for p in paths]]
@@ -99,11 +122,15 @@ def trial(skills, root):
         shared, rule, ticket = "packs/common/design.md", "packs/service/guide.md", "work/tickets/one.md"
         put(notes, shared, "Small interface")
         put(notes, rule, name + " v1")
+        put(notes, terms, "A tick is one second")
+        put(notes, boundary, "Stop at the final tick")
         put(notes, ticket, name + " draft")
         commit(notes)
         spec = dict(version=1, project="demo/" + name, checkout=name,
                     source={"git": notes.name, "ref": "refs/heads/main"},
-                    areas={"project": {"on": ["src/"], "docs": [shared, rule]}},
+                    areas={"project": {"on": ["src/"], "docs": [shared, rule]},
+                           "evaluation": {"on": ["evaluation/"], "docs": [terms]},
+                           "simulator": {"on": ["evaluation/simulator/"], "docs": [boundary]}},
                     tasks={"continue": ticket})
         mapping, cases = root / f"workspace.{name}.json", root / (name + ".cases")
         cases.write_text(json.dumps([dict(changed=["src/view.py", "unknown"],

@@ -50,6 +50,10 @@ def main():
                   python + ["-m", "unittest", "discover", "-s", f"tests/{suite}", "-p", pattern, "-v"],
                   r"^(Ran [1-9]\d* tests? in .+)\n\s*OK$", env)
         if not args.portable:
+            check("portfolio", python + ["-m", "unittest", "discover", "-s", "tests/portfolio", "-v"],
+                  r"^(Ran [1-9]\d* tests? in .+)\n\s*OK \(skipped=2\)$", env)
+            check("simulator review", python + ["-IS", "tests/t3_pilot.py"],
+                  r"^(Simulator review verified both documents and refused shared terms alone)$", env)
             if sys.platform.startswith("linux"):
                 info = subprocess.run(["mkdir", "--version"], env=env, capture_output=True,
                                       text=True, timeout=5)
