@@ -26,7 +26,8 @@ def git(repo, *args):
     env.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="", GIT_TERMINAL_PROMPT="0",
                GIT_GRAFT_FILE=os.devnull)
     return subprocess.check_output(
-        ["git", "-c", "core.commitGraph=false", "--no-replace-objects", "--literal-pathspecs",
+        ["git", "-c", "core.commitGraph=false", "-c", "core.hooksPath=" + os.devnull,
+         "-c", "core.fsmonitor=false", "--no-replace-objects", "--literal-pathspecs",
          "-C", str(repo), *args],
         env=env, timeout=15, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE,
     )
@@ -46,9 +47,9 @@ def portable(cfg, project):
     require("project" in cfg["areas"], "Missing default project area")
     if "git" in cfg["source"]:
         v1._path(cfg["source"]["git"])
-    for name, area in cfg["areas"].items():
+    # Empty path lists denote explicit-only selections in the installed reader.
+    for area in cfg["areas"].values():
         require(len(set(area["docs"])) <= v1.MAX_DOCUMENTS, "Single area over document limit")
-        require(name == "project" or area["on"], "Area has no routes")
 
 
 def binding(opts):
@@ -117,8 +118,25 @@ def exact_commit(repo, oid):
     require(resolved.strip() == oid.encode(), "Expected an exact commit in this repository")
 
 
+def reader_packet(expected):
+    raw = sys.stdin.buffer.read(1048577)
+    require(len(raw) <= 1048576, "Review envelope too large")
+    packet = json.loads(raw, object_pairs_hook=v1._unique)
+    require(isinstance(packet, dict) and type(packet.get("version")) is int
+            and isinstance(packet.get("documents"), list), "Invalid evidence")
+    metadata = dict(packet, documents=[])
+    total = 0
+    for doc in packet["documents"]:
+        require(isinstance(doc, dict) and isinstance(doc.get("text"), str)
+                and "\0" not in doc["text"], "Expected a complete text document")
+        total += len(doc["text"].encode())
+        metadata["documents"].append({k: val for k, val in doc.items() if k != "text"})
+    require(total <= v1.MAX_BYTES and metadata == expected, "Review evidence does not match scope")
+    return packet
+
+
 def review(opts, cfg, digest):
-    """Only accept the expected reader envelope for exactly this trusted comparison."""
+    """Build or verify shared evidence for exactly this trusted comparison."""
     base, head, revision = (v1._id(x) for x in (opts.base, opts.head, opts.revision))
     require(git(opts.repo, "rev-parse", "--is-shallow-repository").strip() == b"false",
             "Cannot verify a complete comparison in a shallow product repository")
@@ -144,31 +162,31 @@ def review(opts, cfg, digest):
     expected["source"] = cfg["source"].get("github", "local-git")
     if opts.session:
         expected["session"] = opts.session
-    raw = sys.stdin.buffer.read(1048577)
-    require(len(raw) <= 1048576, "Review envelope too large")
-    packet = json.loads(raw, object_pairs_hook=v1._unique)
-    require(isinstance(packet, dict) and type(packet.get("version")) is int
-            and isinstance(packet.get("documents"), list), "Invalid evidence")
-    metadata = dict(packet, documents=[])
-    total = 0
-    for doc in packet["documents"]:
-        require(isinstance(doc, dict) and isinstance(doc.get("text"), str)
-                and "\0" not in doc["text"], "Expected a complete text document")
-        total += len(doc["text"].encode())
-        metadata["documents"].append({k: val for k, val in doc.items() if k != "text"})
-    require(total <= v1.MAX_BYTES and metadata == expected, "Review evidence does not match scope")
-    # Compare local bodies with approved regular blobs. Never dereference a packet-supplied path.
+    packet = expected if opts.from_git else reader_packet(expected)
+    # Only the trusted selection supplies paths, even when checking reader JSON.
     require("git" in cfg["source"], "Offline review proof requires local Git knowledge")
     notes = opts.workspace.resolve().parent / cfg["source"]["git"]
     exact_commit(notes, revision)
+    remaining = v1.MAX_BYTES
     for spec, doc in zip(expected["documents"], packet["documents"]):
         path = spec["path"]
         info, _, name = git(notes, "ls-tree", "-zl", revision, "--", path).partition(b"\t")
         require(name == path.encode() + b"\0", "Missing document")
         mode, kind, oid, size = info.split()
-        body = doc["text"].encode()
-        require(mode in (b"100644", b"100755") and kind == b"blob" and int(size) == len(body)
-                and git(notes, "cat-file", "blob", oid.decode()) == body, "Knowledge text mismatch")
+        supplied = None if opts.from_git else doc["text"].encode()
+        require(mode in (b"100644", b"100755") and kind == b"blob"
+                and (supplied is None or len(supplied) == int(size)),
+                "Knowledge text mismatch")
+        require(int(size) <= remaining,
+                f"Shared document budget exceeded ({v1.MAX_BYTES // 1024} KiB total). "
+                "Narrow the review scope.")
+        body = git(notes, "cat-file", "blob", oid.decode())
+        require(len(body) == int(size) and b"\0" not in body, "Knowledge text mismatch")
+        remaining -= len(body)
+        if supplied is None:
+            doc["text"] = body.decode()
+        else:
+            require(supplied == body, "Knowledge text mismatch")
     require(v1.inspect_map(opts.workspace)[1] == digest, "Map changed during verification")
     result = dict(project=cfg["project"], base=base, merge_base=ancestors[0], head=head,
                   knowledge=revision, workspace_sha256=digest, verified=True,
@@ -183,7 +201,7 @@ def main():
     subs = arg.add_subparsers(dest="action", required=True)
     for mode, help_text in (("init", "Validate stdin before exclusively creating a trusted map"),
                             ("check", "Validate the host binding and optional routing cases"),
-                            ("review", "Check reader JSON on stdin against an immutable local diff")):
+                            ("review", "Verify reader JSON or build evidence from local Git")):
         p = subs.add_parser(mode, help=help_text, allow_abbrev=False)
         p.add_argument("--repo", type=Path, default=Path.cwd())
         p.add_argument("--project", required=True)
@@ -194,11 +212,16 @@ def main():
         else:
             for flag in ("--base", "--head", "--revision"):
                 p.add_argument(flag, required=True)
-            p.add_argument("--session")
+            source = p.add_mutually_exclusive_group()
+            source.add_argument("--session")
+            source.add_argument("--from-git", action="store_true",
+                                help="Read shared documents from the frozen local revision without stdin")
             group = p.add_mutually_exclusive_group()
             group.add_argument("--paths-only", action="store_true")
             group.add_argument("--emit", action="store_true")
     opts = arg.parse_args()
+    if opts.action == "review" and opts.from_git and opts.paths_only:
+        arg.error("--from-git cannot be combined with --paths-only")
     try:
         if opts.action == "init":
             result = create(opts)

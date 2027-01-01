@@ -5,6 +5,25 @@ IDs, knowledge commit, map fingerprint and optional session from approved state.
 Take no expected values from the submitted packet. Run the installed workspace
 script from outside the proposed change.
 
+## Local Git without a session
+
+When the coordinator has both checkouts and needs no session receipt, run
+this once from the trusted skill directory. Supply `--workspace MAP` if needed.
+
+```sh
+python3 -IB scripts/workspace.py review --from-git --repo ROOT --project ID \
+  --base BASE --head HEAD --revision KNOWLEDGE --expect-map SHA256
+```
+
+The coordinator derives all changed paths from the frozen comparison and reads
+only routed shared documents from regular Git blobs at the knowledge commit.
+The documents must be UTF-8 text without NUL bytes and fit within 32 KiB total.
+This mode ignores stdin, reads no task notes and creates no receipt. It rejects
+`--session` and `--paths-only`. The default output is proof metadata only.
+Add `--emit` to include the verified evidence for an approved recipient.
+
+## Reader packet or named session
+
 1. Call `review --repo ROOT --project ID --base BASE --head HEAD --revision KNOWLEDGE --expect-map SHA256 --paths-only` and supply `--workspace MAP` if needed.
    It derives the unique merge base and the complete local path list. Renames
    include both sides. An empty, ambiguous or partly unmatched comparison stops.

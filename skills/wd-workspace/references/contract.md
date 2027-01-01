@@ -8,7 +8,7 @@ an explicit migration. A Git revision identifies content. A SHA-256 fingerprint
 identifies the exact map bytes, including formatting.
 
 Use [the sample](../assets/workspace.json) as data. The common parent holds
-workspace.json, the primary service checkout and the independent knowledge
+the map, the primary service checkout and the independent knowledge
 checkout. Put the map under operator control outside product worktrees. All
 local paths in this portable profile are relative to that parent. Avoid links,
 absolute paths, dot segments and secrets. Linked product worktrees resolve the
@@ -16,7 +16,17 @@ registered primary checkout. Require one source, either git plus ref or github
 plus branch ref. Remote access belongs to the separately configured reader.
 A check confirms structure and local identity, never remote access or note contents.
 
-An area has an on list and nonempty docs list. A trailing slash matches descendants.
+For both tools, `--workspace` takes priority over `CONTEXT_WORKSPACE`.
+Without either override, look beside the primary checkout for exactly
+`workspace.<primary checkout basename>.json`. For example, `service/` and
+all its linked worktrees use `workspace.service.json`, while `worker/` uses
+`workspace.worker.json`. Only an absent entry permits `workspace.json`.
+An unreadable, malformed, linked or mismatched entry stops selection.
+Never search for another map. All supplied fingerprint checks still apply.
+
+An area has an on list and nonempty docs list. A non-project area with an empty
+on list is opt-in only. Select it by name with the context reader. No changed path
+can activate it. A trailing slash matches descendants.
 Other paths match exactly. No globs. A reader without paths uses project. With
 paths it selects only matching areas, in map order, and deduplicates documents.
 Choose Markdown or text files under packs/. No more than 12 per selection and
@@ -41,8 +51,30 @@ python3 -IB "$SKILL/scripts/workspace.py" init --project example/service \
 Only a validated map with passing supplied cases is created. Existing files
 are never replaced. This creates no repository, secret, credential or note.
 For changes use a separate proposed path and compare cases before adopting.
-Map changes invalidate prior session bindings. Preserve the original map to
-replay those sessions in an approved profile. Never rewrite a receipt.
+
+## Switch a route
+
+Before upgrading, inspect the operator's named entry beside the primary
+checkout. Without a path override, an existing entry takes effect on upgrade.
+Stop if it is invalid or unapproved. Upgrade both tools together and keep
+the original map and receipts in place.
+
+If set, `CONTEXT_EXPECT_MAP` must match the approved target digest even
+during `init`. If the named entry is absent, create it with `init` using
+the named path and reviewed v1 data.
+
+Use the intended launcher flags and environment for validation. A stale
+path can pass `check` when the map bytes are identical.
+For automatic selection, omit `--workspace` and unset `CONTEXT_WORKSPACE`.
+Run `check` with the approved project, digest and cases from both primary
+and linked checkouts. Once both pass, start a new pinned session with the
+same launcher settings.
+
+For rollback or historical replay, explicitly select the original map at
+its original path, restore its approved digest and session directory, and
+rerun the checks. Never rewrite receipts. To restore automatic default
+selection, first verify that the default belongs to this checkout, then
+move the named entry aside under operator control and recheck.
 
 ## Optional host or dev container preflight
 

@@ -1,7 +1,9 @@
 # Validation status
 
-This collection has package checks and synthetic fixture tests. It does not include
-a model-quality benchmark or an evaluation runner.
+Package checks and [review fixtures](../tests/README.md) include a repeatable
+comparison of one PR under three evidence conditions. The checks verify packet
+isolation and revision binding. A human or a separate evaluator must assess
+model responses.
 
 ## What must be verified
 
@@ -24,6 +26,7 @@ every claim. Keep expected results and private notes outside the reviewer input.
 | Deliver review | Freeze the comparison, compare paths and local Git bytes, then emit | Reject missing paths, spoofed text, wrong pin, extra fields or writer notes before delivery |
 | Judge a change | Reproduce the consequence, cite the applicable rule, separate unknowns | Repeat on a permitted variant and one missing the rule |
 | Capture feedback | One open record, identical installed files, clean and unchanged version | A record cannot publish an edit |
+| Upgrade a portfolio workflow | After draining, fresh runs enforce each version's WIP limit and rollback retains new evidence | Removing v2 with a decision pending marks the run retired. Restore v2 and complete that same run. |
 
 For a consequential or ambiguous finding, use a fresh reviewer with the verified
 diff, scoped evidence and acceptance tests. Withhold the writer rationale and the
@@ -69,7 +72,31 @@ and T3's [isolated app exercise](https://github.com/pingdotgg/t3code/blob/main/.
 and [on-demand Windows testing](https://github.com/pingdotgg/t3code/blob/main/.github/workflows/windows-tests.yml).
 These are upstream references. No third-party skill is bundled.
 
+## Release evidence
+
+For each proposal attach verification to the exact revision in the pull
+request. Record installed client checks, OS and Python versions and whether the
+two disposable T3 tests ran. The examples below document previous runs.
+Use [the current procedure](../CONTRIBUTING.md#checks) for a new revision.
+
 ## Executed checks
+
+### Five-skill candidate on Apple silicon, January 1, 2027
+
+At b41e974, Python 3.12.8 passed 85 package tests, 19 review tests, the
+simulator check and 246 feedback checks. The ordinary offline suite ran
+38 portfolio tests and skipped both native server exercises. A separate
+run with `PORTFOLIO_TEST_T3` set to the absolute T3 0.1.18 CLI ran all 40
+portfolio tests without skips. The installation check compared individual
+and combined installs in temporary projects. It did not sign into clients.
+
+The native exercises use disposable servers to check workflow state,
+concurrent updates, holds, restart recovery, assignment refusals and a
+manual exchange between isolated profiles. They do not prove successful
+model-based investigation, live account permissions or external delivery.
+The standard CI job does not provision T3. Re-run the [native checks](../tests/README.md)
+on the proposed commit and record its results separately. Linux and Windows
+support require their own native results.
 
 ### Four-skill candidate on Apple silicon, December 30, 2026
 

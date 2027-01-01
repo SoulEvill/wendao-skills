@@ -1,4 +1,4 @@
-# WD Project Context
+# WD Context
 
 Ask “What conventions apply to the files I changed?” or “Pick up the checkout
 handoff.” The agent loads the matching guidance, reports missing coverage and
@@ -6,17 +6,30 @@ cites the knowledge commit. Ask it to pin a session when several threads need
 the same evidence. An independent review can use that snapshot without the
 author's working note.
 
+## Two sources
+
+| Question | Source |
+| --- | --- |
+| What ships with this version? | The [shared index](references/global/README.md) and the requested public topic. No repository login or workspace is needed. |
+| What did this team or project accept? | The registered Git knowledge source for this environment at the selected revision. |
+| What changed upstream? | Compare reviewed toolkit revisions. Adoption is a separate local decision. |
+
+The installed catalog is a snapshot. Updating it never changes an approved project
+brief. Ask explicitly to compare published findings and local guidance. Keep
+private notes in the registered repository and working plans out of ordinary reviews.
+
 ## Install
 
+Run this from the root of the reviewed catalog checkout.
+
 ```sh
-npx skills@latest add SoulEvill/wendao-skills --skill wd-project-context --agent cursor claude-code codex -g
+npx skills@1.13.1 add "$PWD" --skill wd-context --agent cursor claude-code codex -g
 ```
 
 Install once per trusted execution environment. Remove `-g` for a project install.
 The reader uses Python 3.9+ and Git. It has no Python package dependencies.
 The optional GitHub adapter requires an authenticated `gh` on the host.
-A host with the earlier `project-context` pilot can keep using it until cutover.
-Choose one installation for that profile to avoid competing instructions.
+Keep one installation per profile. Retire any pilot installation at cutover.
 
 For managed hosts, pin the approved map using `CONTEXT_EXPECT_MAP` or
 `--expect-map SHA256` before any source access. A pinned read includes
@@ -51,8 +64,11 @@ referenced files before reading. Omit the task mapping if no plan is needed.
 }
 ```
 
-Linked worktrees resolve the main checkout. For other layouts set
-`CONTEXT_WORKSPACE` to a trusted external map for that project. Resolve local
+When products share a trusted parent, use `workspace.store.json` for `store/`.
+Linked worktrees use the primary checkout's directory name. The reader uses
+`workspace.json` only if the named entry is absent. A broken link or invalid
+map stops the read. An explicit `--workspace` takes priority over
+`CONTEXT_WORKSPACE`, and either overrides automatic selection. Resolve local
 paths relative to the map. Keep credentials and private content out of the skill.
 Use separate identities and repositories for different audiences. Selection
 controls what goes into the brief. Filesystem and repository permissions
@@ -71,9 +87,11 @@ rules. Unmap a closed assignment and start a new session after a map change.
 2. In a fresh thread ask “Review the change to checkout/cart.py using checkout-17 shared guidance.” Supply the actual diff or commit separately.
 3. Check that both cite the same knowledge revision and only the first includes the plan.
 
-The host stores a small receipt in `.local/sessions/` beside the map. It pins
-the map fingerprint and knowledge commit. A map change stops a replay. A
-session does not copy a conversation or freeze the application code.
+By default the host stores a small receipt in `.local/sessions/` beside the map.
+It pins the map fingerprint and knowledge commit. Start a new session when
+switching maps. To replay an old pin, select the unchanged original map by
+its original path with the same session storage. Never rewrite receipts.
+A session does not copy a conversation or freeze the application code.
 
 For a diagnostic from the product checkout, set `SKILL` to the installed skill
 directory and run the following commands. The agent normally handles these.

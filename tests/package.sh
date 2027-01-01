@@ -13,6 +13,16 @@ trap 'rm -rf "$scratch"' EXIT
 export DISABLE_TELEMETRY=1
 export npm_config_cache="$scratch/npm-cache"
 
+compare_skill() {
+  local name="$1" source_directory="$2" destination
+  # Cursor and Codex share .agents. Claude Code has a separate discovery path.
+  for destination in ".agents/skills/$name" ".claude/skills/$name"; do
+    test -f "$destination/SKILL.md"
+    test -z "$(find -L "$destination" -name __pycache__ -print)"
+    diff -r -x __pycache__ "$source_directory" "$destination"
+  done
+}
+
 check_install() (
   install_source="$1"
   expected_root="$2"
@@ -27,13 +37,7 @@ check_install() (
   while IFS=$'\t' read -r name source_directory; do
     npx --yes skills@1.13.1 add "$install_source" --skill "$name" \
       --agent cursor claude-code codex --yes < /dev/null
-    # Cursor and Codex share .agents; Claude Code has a separate discovery path.
-    for destination in ".agents/skills/$name" ".claude/skills/$name"; do
-      test -f "$destination/SKILL.md"
-      # Local tests can create ignored caches alongside Python sources.
-      test -z "$(find -L "$destination" -name __pycache__ -print)"
-      diff -r -x __pycache__ "$source_directory" "$destination"
-    done
+    compare_skill "$name" "$source_directory"
     count=$((count + 1))
   done < "$project/skills.tsv"
 
@@ -42,6 +46,18 @@ check_install() (
 )
 
 check_install "$source_repo" "$repo_root" "$scratch/project"
+
+# The documented full-catalog command must work in a second clean project.
+(
+  git init -q "$scratch/combined"
+  cd "$scratch/combined"
+  npx --yes skills@1.13.1 add "$source_repo" --skill '*' \
+    --agent cursor claude-code codex --yes < /dev/null
+  while IFS=$'\t' read -r name source_directory; do
+    compare_skill "$name" "$source_directory"
+  done < "$scratch/project/skills.tsv"
+  echo "Combined install matches the catalog."
+)
 
 # Exercise multiple skills and grouped discovery even while the catalog is small.
 for relative in wd-package-flat engineering/wd-package-grouped; do

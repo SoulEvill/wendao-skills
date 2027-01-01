@@ -56,11 +56,11 @@ new_home
 test_home="$HOME"
 finish() {
   local status=$?
-  # msl tolerates fetch failures, and negative tests can hide both output and status.
+  # Negative tests can hide both output and status. Catch any unexpected fetch.
   if [ -e "$test_home/bin/npx.log" ]; then
-    bad "feedback tests must not invoke npx" "$(cat "$test_home/bin/npx.log")" >&2
+    bad "unexpected npx invocation" "$(cat "$test_home/bin/npx.log")" >&2
   elif [ "$status" = 0 ]; then
-    ok "feedback tests never invoked npx"
+    ok "only explicit fetch tests invoked the npx stub"
   fi
   rm -rf -- "$test_home"
   [ "$status" = 0 ] || exit "$status"
@@ -71,9 +71,14 @@ trap finish EXIT
 mkdir "$test_home/bin"
 cat > "$test_home/bin/npx" <<'STUB'
 #!/bin/sh
+if [ -n "${TEST_NPX_EXIT:-}" ]; then
+  printf 'npx %s\n' "$*" >> "${0%/*}/update.log"
+  exit "$TEST_NPX_EXIT"
+fi
 printf 'npx %s\n' "$*" >> "${0%/*}/npx.log"
 exit 1
 STUB
+unset TEST_NPX_EXIT
 chmod +x "$test_home/bin/npx"
 export PATH="$test_home/bin:$PATH"
 if [ "$(command -v npx)" != "$test_home/bin/npx" ]; then
@@ -95,8 +100,8 @@ lacks "no leftover note on a clean install" "$(msl status)" "left over"
 skill "$HOME/.agents/skills/meta-skill-feedback" meta-skill-feedback "Log feedback (0.2)."
 skill "$HOME/.agents/skills/meta-skill-refine" meta-skill-refine "Refine (0.2)."
 out="$(msl status)"
-has "a user-level leftover from 0.2 gets the -g command to remove it" "$out" "Remove it: npx skills@latest remove meta-skill-feedback -g"
-has "each leftover gets its own note" "$out" "Remove it: npx skills@latest remove meta-skill-refine -g"
+has "a user-level leftover from 0.2 gets the -g command to remove it" "$out" "Remove it: npx skills@1.13.1 remove meta-skill-feedback -g"
+has "each leftover gets its own note" "$out" "Remove it: npx skills@1.13.1 remove meta-skill-refine -g"
 has "the note also covers the old rules line" "$out" "the line mentioning meta-skill-feedback from your agent rules"
 has "they aren't counted as unmanaged" "$out" "1 installed skill folder(s) not managed yet"
 out="$(msl add)"
@@ -125,7 +130,7 @@ rm "$HOME/.claude/skills/meta-skill-feedback" && rm -rf "$HOME/src"
 skill "$HOME/.agents/skills/meta-skill-refine" meta-skill-refine "Refine (0.2)."
 ln -s "$HOME/.agents/skills/meta-skill-refine" "$HOME/.claude/skills/meta-skill-refine"
 out="$(msl status)"
-has "the CLI's layout gets the -g command" "$out" "Remove it: npx skills@latest remove meta-skill-refine -g"
+has "the CLI's layout gets the -g command" "$out" "Remove it: npx skills@1.13.1 remove meta-skill-refine -g"
 lacks "and no separate note for its link" "$out" "Remove just the link"
 rm "$HOME/.claude/skills/meta-skill-refine" && rm -rf "$HOME/.agents/skills/meta-skill-refine"
 lacks "the note goes away once they're removed" "$(msl status)" "left over"
@@ -261,6 +266,55 @@ check "mark --fixed-in rejects an unknown version" fails msl feedback mark "$lfi
 msl revert grill-me "$lv" >/dev/null
 check "revert reopens feedback linked after the keep" grep -q '^status: open$' "$lf"
 
+echo "feedback with mktemp restricted to the entry directory"
+skill "$HOME/.agents/skills/private" private
+msl add private >/dev/null
+feedback_dir="$HOME/.meta-skill-loop/skills/private/feedback"
+mkdir "$HOME/restricted"
+cat > "$HOME/restricted/mktemp" <<'STUB'
+#!/bin/sh
+if [ "$#" != 1 ] || [ "${1%/*}" != "$FEEDBACK_DIR" ]; then
+  echo "mktemp outside feedback directory denied (${1:-no template})" >&2
+  exit 1
+fi
+exec "$REAL_MKTEMP" "$1"
+STUB
+chmod +x "$HOME/restricted/mktemp"
+private_msl() {
+  REAL_MKTEMP="$(command -v mktemp)" FEEDBACK_DIR="$feedback_dir" PATH="$HOME/restricted:$PATH" msl "$@"
+}
+id="$(echo evidence | private_msl feedback add private -t local | awk 'NR == 1 { print $1 }')"
+entry="$feedback_dir/$id.md"
+check "recording works with only private staging" grep -q '^status: open$' "$entry"
+cp "$entry" "$HOME/original"
+echo refinement >> "$HOME/.agents/skills/private/SKILL.md"
+check "keep --fixes works with only private staging" private_msl keep private -m refine --fixes "$id"
+check "keep records v2" test "$(version_of private)" = v2
+check "private feedback is applied" grep -q '^status: applied$' "$entry"
+check "private feedback links to v2" grep -q '^fixed_in: v2$' "$entry"
+check "undo works with only private staging" private_msl revert private v2
+check "undo reopens the original entry without fixed_in" cmp "$HOME/original" "$entry"
+
+# Fail the metadata replacement after the version has been recorded.
+cat > "$HOME/restricted/mv" <<'STUB'
+#!/bin/sh
+[ "${1%/*}" = "$FEEDBACK_DIR" ] && [ "$2" = "$FEEDBACK_ENTRY" ] || exit 2
+echo "forced metadata replacement failure" >&2
+exit 1
+STUB
+chmod +x "$HOME/restricted/mv"
+echo retry >> "$HOME/.agents/skills/private/SKILL.md"
+if out="$(FEEDBACK_ENTRY="$entry" private_msl keep private -m retry --fixes "$id" 2>&1)"; then
+  bad "failed feedback replacement must fail keep" "$out"
+else
+  ok "failed feedback replacement fails keep"
+fi
+has "failure reached the metadata replacement" "$out" "forced metadata replacement failure"
+lacks "failed keep does not claim success" "$out" "kept for"
+check "failed replacement leaves the original entry intact" cmp "$HOME/original" "$entry"
+check "failed replacement leaves no staging file" test -z "$(find "$feedback_dir" -type f ! -name "$id.md")"
+check "the version still exists after feedback failure" test "$(version_of private)" = v4
+
 echo "one folder per skill"
 skill "$HOME/.agents/skills/multi" multi
 skill "$HOME/.claude/skills/multi" multi
@@ -359,21 +413,52 @@ echo "fast-forward when you have no refinements"
 skill "$HOME/.agents/skills/plain" plain "v one"
 lock plain 111111111111
 msl add plain >/dev/null
+out="$(msl update plain --check)"
+has "a clean check reports its local scope" "$out" "local only"
+lacks "a local check makes no remote freshness claim" "$out" "up to date"
+check "check cannot be combined with a fetch mode" fails msl update plain --check --take-upstream
+out="$(TEST_NPX_EXIT=0 msl update plain)"
+has "no-op installer cannot prove remote freshness" "$out" "remote freshness unverified"
+lacks "no-op installer avoids a freshness claim" "$out" "up to date"
+check "fetch runs the pinned installer once for the named skill" test "$(cat "$HOME/bin/update.log")" = "npx -y skills@1.13.1 update plain -g -y"
+if out="$(TEST_NPX_EXIT=17 msl update plain 2>&1)"; then
+  bad "failed fetch must exit nonzero" "$out"
+else
+  ok "failed fetch exits nonzero"
+fi
+has "fetch error identifies the CLI failure" "$out" "skills CLI update failed for plain (exit 17)"
+lacks "failed fetch cannot report success" "$out" "up to date"
 skill "$HOME/.agents/skills/plain" plain "v two"
 lock plain 222222222222
 has "update without refinements applies directly" "$(msl update plain --no-fetch)" "you had no refinements to merge"
 has "fast-forwarded content is live" "$(cat "$HOME/.agents/skills/plain/SKILL.md")" "v two"
 skill "$HOME/.agents/skills/plain" plain "v two and a half"
 lock plain 252525252525
-out="$(msl update plain --no-fetch --check)"
-has "update --check reports without applying" "$out" "Nothing was changed"
+out="$(msl update plain --check)"
+has "check reports restoring the live skill after an install" "$out" "restored"
+has "check recommends taking the reviewed revision offline" "$out" "msl update plain --no-fetch"
 has "update --check shows what upstream changed" "$out" "+v two and a half"
 has "check leaves your version live" "$(cat "$HOME/.agents/skills/plain/SKILL.md")" "v two"
 lacks "check does not apply upstream" "$(cat "$HOME/.agents/skills/plain/SKILL.md")" "half"
+has "offline check still shows recorded upstream" "$(msl update plain --no-fetch --check)" "+v two and a half"
+if out="$(TEST_NPX_EXIT=17 msl update plain 2>&1)"; then
+  bad "failed fetch must not take recorded upstream" "$out"
+else
+  ok "failed fetch stops before taking recorded upstream"
+fi
+check "failed fetch preserves the current version" test "$(version_of plain)" = v2
+if out="$(TEST_NPX_EXIT=0 msl update plain 2>&1)"; then
+  bad "no-op fetch must not apply an older recorded version" "$out"
+else
+  ok "no-op fetch cannot silently apply recorded upstream"
+fi
+has "no-op with recorded update requires review" "$out" "review the recorded update"
+check "no-op fetch preserves the current version" test "$(version_of plain)" = v2
+has "explicit offline update can take recorded upstream" "$(msl update plain --no-fetch)" "updated to upstream 252525252525"
 skill "$HOME/.agents/skills/plain" plain "v three"
 lock plain 333333333333
-has "a second update without refinements also applies directly" "$(msl update plain --no-fetch)" "you had no refinements to merge"
-has "second fast-forward is live" "$(cat "$HOME/.agents/skills/plain/SKILL.md")" "v three"
+has "another update without refinements also applies directly" "$(msl update plain --no-fetch)" "you had no refinements to merge"
+has "the latest fast-forward is live" "$(cat "$HOME/.agents/skills/plain/SKILL.md")" "v three"
 check "own skills have no upstream" fails msl update grill-me
 
 echo "send upstream: the patch carries binary files; a PR starts from upstream, not the fork"
@@ -456,7 +541,7 @@ has "parallel feedback gets distinct ids" "$(find "$HOME/.meta-skill-loop/skills
 lacks "parallel calls don't see phantom edits" "$(cat "$HOME/.meta-skill-loop/skills/tooling/feedback"/*.md)" "+edits"
 has "and the skill is still clean" "$(state_of tooling)" "clean"
 
-# `npx skills update` has no --copy: it reinstalls the Claude Code copy as a link
+# The skills CLI update has no --copy: it reinstalls the Claude Code copy as a link
 # into ~/.agents/skills. The one folder stays the one folder.
 skill "$HOME/.agents/skills/relinked" relinked "Base."
 skill "$HOME/.claude/skills/relinked" relinked "Base."
@@ -497,6 +582,35 @@ msl update pending --abort >/dev/null
 msl discard pending >/dev/null
 msl update pending --no-fetch >/dev/null
 has "a fresh review applies" "$(msl update pending --apply)" "v3: pending now runs upstream 222222222222"
+
+# A failed feedback write leaves the reviewed merge live. Repair only the entry.
+id="$(echo x | msl feedback add pending -t "missing summary" | awk 'NR == 1 { print $1 }')"
+feedback_dir="$HOME/.meta-skill-loop/skills/pending/feedback"
+entry="$feedback_dir/$id.md"
+skill "$HOME/.agents/skills/pending" pending "Line one.
+
+Line two, upstream.
+Summary."
+lock pending 333333333333
+msl update pending --no-fetch >/dev/null
+if out="$(FEEDBACK_ENTRY="$entry" private_msl update pending --apply --fixes "$id" 2>&1)"; then
+  bad "failed feedback replacement must fail apply" "$out"
+else
+  ok "failed feedback replacement fails apply"
+fi
+has "apply reached the metadata replacement" "$out" "forced metadata replacement failure"
+has "apply identifies the failed write and recovery checks" "$out" "could not update status in $entry. Check history and feedback before retrying."
+lacks "failed apply does not claim success" "$out" "now runs upstream"
+check "the merged version is live" test "$(version_of pending)" = v4
+check "the live merge is clean" test "$(state_of pending)" = clean
+has "history records the new upstream" "$(msl history pending)" "took upstream 333333333333"
+out="$(msl feedback list pending --all)"
+check "feedback stays open after failed apply" grep -qx 'status: open' <<<"$out"
+lacks "feedback has no fixing version yet" "$out" "fixed_in:"
+check "repair succeeds without reapplying the merge" msl feedback mark "$id" applied --fixed-in v4
+check "repaired feedback is applied" grep -q '^status: applied$' "$entry"
+check "repaired feedback links to v4" grep -q '^fixed_in: v4$' "$entry"
+check "repair creates no new version" test "$(version_of pending)" = v4
 
 # A version is never claimed if git can't record it.
 msl git tooling config commit.gpgsign true && msl git tooling config gpg.program false
@@ -635,4 +749,4 @@ rm -rf "$HOME/.agents/skills/wd-meta-skill-loop"
 has "launcher falls back to another installed copy" "$(msl version)" "0."
 check "launcher now points at that copy" grep -q '.claude/skills/wd-meta-skill-loop" "' "$HOME/.meta-skill-loop/bin/msl"
 rm -rf "$HOME/.claude/skills/wd-meta-skill-loop"
-has "launcher explains how to reinstall" "$(msl status 2>&1 || true)" "npx skills@latest add SoulEvill/wendao-skills --skill wd-meta-skill-loop"
+has "launcher explains how to reinstall" "$(msl status 2>&1 || true)" "npx skills@1.13.1 add . --skill wd-meta-skill-loop"

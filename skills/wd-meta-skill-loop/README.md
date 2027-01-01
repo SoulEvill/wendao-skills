@@ -5,8 +5,10 @@ history of the versions you approve.
 
 ## Install
 
+Run this from the root of the reviewed catalog checkout.
+
 ```sh
-npx skills@latest add SoulEvill/wendao-skills --skill wd-meta-skill-loop --agent cursor claude-code codex -g
+npx skills@1.13.1 add "$PWD" --skill wd-meta-skill-loop --agent cursor claude-code codex -g
 ```
 
 Install independently of the other catalog skills. The bundled script needs
@@ -36,6 +38,36 @@ creation and hard links. Feedback IDs have small, empty reservation files in
 `feedback-ids/`. An interrupted write can leave a gap. Keep the reservations
 with the workspace. If a lock times out, confirm all writers have stopped
 before an operator investigates. Do not share a live workspace across hosts.
+
+If a feedback update fails during `keep`, `update --apply` or undo, the version
+may already exist. Check `msl history <name>` and `msl feedback list <name> --all`.
+After resolving the write error, repair each affected entry with
+`msl feedback mark <fb-id> applied --fixed-in vN` for a confirmed fix or
+`msl feedback mark <fb-id> open` for a confirmed undo.
+
+## Checking and taking updates
+
+For a managed `skills-cli` skill, run `bash scripts/msl update <name> --check`
+from this skill's directory. This checks only local files, the skills CLI lock
+file (`~/.agents/.skill-lock.json`) and recorded history. It cannot tell you
+whether the publisher has a newer release. If an installer already replaced the
+skill, msl records the installed revision in `~/.meta-skill-loop/` and restores
+your saved version in the live folder shared by linked tools. It can also save
+uncommitted edits before stopping. It never runs the installer or applies a new
+version during a check.
+
+An installer can exit successfully without finding an installation. If the live
+content is unchanged, msl cannot verify remote freshness. It stops before
+applying any older pending update. Inspect the local diff and lock file before
+choosing whether to take a recorded version.
+
+With approval, use `bash scripts/msl update <name> --no-fetch` to take an
+already installed or recorded update offline. This applies it directly if you
+have no refinements, or prepares a merge for review. Without `--no-fetch`,
+an update or `--take-upstream` on a clean skill runs
+`npx -y skills@1.13.1 update <name> -g -y`. This can access the network and
+change the global skill, links and lock file. A CLI failure stops msl with a
+nonzero exit. Inspect those files for partial changes before retrying.
 
 ## Moving from the standalone skill
 

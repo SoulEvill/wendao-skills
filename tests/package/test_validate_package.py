@@ -101,6 +101,35 @@ class PackageValidatorTests(unittest.TestCase):
         self.write(directory / "README.md")
         self.assertEqual(validator.check_skill(directory), [])
 
+    def test_root_catalog_covers_each_skill_with_a_real_link(self):
+        self.skill("wd-review")
+        self.skill("tools/wd-status")
+        catalog = self.root / "README.md"
+        first = "[Review](skills/wd-review/README.md)\n"
+        second = "[Status](skills/tools/wd-status/README.md)"
+        self.write(catalog, first + "`" + second + "`\n")
+        _, errors = validator.validate_package(self.root)
+        self.assertTrue(any("skills/tools/wd-status/README.md" in e for e in errors), errors)
+        self.write(catalog, first + second + "\n")
+        self.assertEqual(validator.validate_package(self.root)[1], [])
+
+    def test_nested_handoff_pages_cannot_link_to_missing_components(self):
+        self.skill("wd-review")
+        page = self.root / "docs/requests/check.md"
+        self.write(page, "[Install](../../skills/wd-missing/README.md)\n")
+        _, errors = validator.validate_package(self.root)
+        self.assertTrue(any("wd-missing" in e for e in errors), errors)
+        self.write(page, "[Install](../../skills/wd-review/README.md)\n")
+        self.assertEqual(validator.validate_package(self.root)[1], [])
+
+    def test_global_index_requires_real_topics(self):
+        index = self.skill("wd-context") / "references/global/README.md"
+        self.write(index, "[Findings](upstream-skills.md)\n")
+        _, errors = validator.validate_package(self.root)
+        self.assertTrue(any("upstream-skills.md" in e for e in errors), errors)
+        self.write(index.parent / "upstream-skills.md", "Example finding\n")
+        self.assertEqual(validator.validate_package(self.root)[1], [])
+
     def test_script_dependencies_are_declared_before_distribution(self):
         directory = self.skill("wd-tool")
         path = directory / "scripts" / "nested" / "main.py"
@@ -114,6 +143,14 @@ class PackageValidatorTests(unittest.TestCase):
                 self.write(path, header + body)
                 _, errors = validator.validate_package(self.root)
                 self.assertTrue(any("main.py" in e and "PEP 723" in e for e in errors), errors)
+
+    def test_entrypoints_beside_skill_require_metadata(self):
+        directory = self.skill("wd-tool")
+        path = directory / "driver.py"
+        self.write(path, "print(1)\n")
+        self.assertTrue(any("PEP 723" in error for error in validator.check_skill(directory)))
+        self.write(path, "# /// script\n# requires-python = '>=3.11'\n# dependencies = []\n# ///\n")
+        self.assertEqual(validator.check_skill(directory), [])
 
     def test_script_metadata_supports_shebang_and_multiline_toml(self):
         directory = self.skill("wd-tool")

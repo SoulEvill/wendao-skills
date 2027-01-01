@@ -107,13 +107,15 @@ field() { awk -v k="$2" 'index($0, k ": ") == 1 { print substr($0, length(k) + 3
 # Set `key: value` in a feedback file's frontmatter (added if absent), or delete it (no value).
 set_field() { # file key [value]
   local tmp
-  tmp="$(mktemp)"
-  awk -v k="$2" -v v="${3:-}" -v del="$([ $# -ge 3 ] || echo 1)" '
+  tmp="$(mktemp "${1%/*}/.entry.XXXXXX")" || die "could not stage feedback for $1. Check history before retrying."
+  if ! awk -v k="$2" -v v="${3:-}" -v del="$([ $# -ge 3 ] || echo 1)" '
     NR == 1 && $0 == "---" { infm = 1; print; next }
     infm && $0 == "---" { if (!done && !del) print k ": " v; infm = 0; print; next }
     infm && index($0, k ": ") == 1 { if (!del) print k ": " v; done = 1; next }
-    { print }' "$1" > "$tmp"
-  mv "$tmp" "$1"
+    { print }' "$1" > "$tmp" || ! mv "$tmp" "$1"; then
+    rm -f "$tmp"
+    die "could not update $2 in $1. Check history and feedback before retrying."
+  fi
 }
 
 # ---------------------------------------------------------------- workspace ---
@@ -351,7 +353,7 @@ next_version() {
 # State of a managed skill (call use_skill first):
 #   clean     the folder is your current version
 #   changed   edits not kept yet (yours, a skill creator's, a git pull's, a hand edit)
-#   upstream  an installer (npx skills update, a reinstall) replaced your version;
+#   upstream  an installer (update or reinstall) replaced your version;
 #             it's safe on `mine`, and msl update takes it from there
 #   missing   the folder is gone
 skill_state() { # name
@@ -568,7 +570,7 @@ session_file() {
 
 # ---------------------------------------------------------------- launcher ---
 # ~/.meta-skill-loop/bin/msl is a tiny launcher, not a copy: it runs the msl inside
-# the installed meta-skill-loop skill, so updating the skill (npx skills update,
+# the installed meta-skill-loop skill, so updating the skill (skills CLI,
 # git pull) updates msl too. Rewritten whenever it's out of date.
 
 launcher_text() { # the installed meta-skill-loop folder
@@ -579,7 +581,7 @@ for d in "$1" "\$HOME/.agents/skills/wd-meta-skill-loop" "\$HOME/.cursor/skills/
          "\$HOME/.claude/skills/wd-meta-skill-loop" "\$HOME/.codex/skills/wd-meta-skill-loop"; do
   if [ -f "\$d/scripts/msl" ]; then exec "\${MSL_BASH:-bash}" "\$d/scripts/msl" "\$@"; fi
 done
-echo "msl: the meta-skill-loop skill is not installed. Install it: npx skills@latest add SoulEvill/wendao-skills --skill wd-meta-skill-loop -g" >&2
+echo "msl: the meta-skill-loop skill is not installed. From the reviewed catalog checkout, run npx skills@1.13.1 add . --skill wd-meta-skill-loop -g" >&2
 exit 1
 EOF
 }
@@ -625,7 +627,7 @@ EOF
 # meta-skill-loop itself, and the two skills that versions before 0.3 shipped alongside it.
 own_skill() { case "$1" in wd-meta-skill-loop|meta-skill-loop|meta-skill-feedback|meta-skill-refine) return 0 ;; esac; return 1; }
 
-# Those two skills survive a reinstall or `npx skills update -g -y`, and their descriptions
+# Those two skills survive a reinstall or global update, and their descriptions
 # still offer to log feedback unasked (0.3 stopped that), so wherever msl lists skills it
 # says how to remove each installation. Notes name the installed entry, never the folder
 # a link points to: a link is removed on its own, and its target is left alone.
@@ -642,9 +644,9 @@ leftover_notes() {
         case "$NL$real$NL" in *"$NL$phys$NL"*) continue ;; esac
         out="${out}note: $n ($(tilde "$entry"), a link to $(tilde "$phys")) is left over from meta-skill-loop 0.2, now one skill. Remove just the link: rm $(tilde "$entry"). $(tilde "$phys") itself is kept.$NL"
       elif in_user_root "$entry"; then
-        out="${out}note: $n ($(tilde "$entry")) is left over from meta-skill-loop 0.2, now one skill. Remove it: npx skills@latest remove $n -g$NL"
+        out="${out}note: $n ($(tilde "$entry")) is left over from meta-skill-loop 0.2, now one skill. Remove it: npx skills@1.13.1 remove $n -g$NL"
       else
-        out="${out}note: $n ($(tilde "$entry")) is left over from meta-skill-loop 0.2, now one skill. Delete that folder, or run npx skills@latest remove $n in that project.$NL"
+        out="${out}note: $n ($(tilde "$entry")) is left over from meta-skill-loop 0.2, now one skill. Delete that folder, or run npx skills@1.13.1 remove $n in that project.$NL"
       fi
     done <<EOF
 $(install_paths "$n")
@@ -1254,10 +1256,9 @@ cmd_update() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-fetch) fetch=0 ;;
-      --check) mode="check" ;;
-      --apply) mode="apply" ;;
-      --abort) mode="abort" ;;
-      --take-upstream) mode="take" ;;
+      --check|--apply|--abort|--take-upstream)
+        [ "$mode" = review ] || die "update: choose only one of --check, --apply, --abort or --take-upstream"
+        mode="${1#--}" ;;
       -m) msg="${2:?}"; shift ;;
       --fixes) fixes="${2:?}"; shift ;;
       *) die "update: unknown option $1" ;;
@@ -1270,6 +1271,9 @@ cmd_update() {
   has_upstream || die "$name is your own skill ($kind): it has no upstream to update from. Changes made by other means (a git pull, an edit) show up as live edits to keep or discard."
 
   case "$mode" in
+    check)
+      fetch=0
+      printf 'Checking %s (local only). No installer or remote check.\n' "$name" ;;
     abort)
       [ -d "$wt" ] || die "no upstream merge in progress for $name"
       drop_merge "$name"
@@ -1277,7 +1281,7 @@ cmd_update() {
       return 0 ;;
     apply) update_apply "$name" "$msg" "$fixes"; return 0 ;;
   esac
-  [ "$mode" = take ] || [ ! -d "$wt" ] || die "a merge is already waiting for review: msl diff $name --merge, then msl update $name --apply, --abort, or --take-upstream"
+  [ "$mode" = take-upstream ] || [ ! -d "$wt" ] || die "a merge is already waiting for review: msl diff $name --merge, then msl update $name --apply, --abort, or --take-upstream"
 
   state="$(skill_state "$name")"
   [ "$state" != changed ] || { autosave; die "$name has live edits (saved); keep or discard them before updating"; }
@@ -1287,34 +1291,49 @@ cmd_update() {
   if [ "$fetch" = 1 ] && [ "$state" = clean ]; then
     command -v npx >/dev/null 2>&1 || die "npx not found; install Node.js, or update with the skills CLI yourself and rerun with --no-fetch"
     printf 'fetching the latest %s with the skills CLI...\n' "$name"
-    DO_NOT_TRACK=1 DISABLE_TELEMETRY=1 npx -y skills update "$name" -g -y >/dev/null 2>&1 \
-      || warn "skills CLI update reported a problem; continuing with what is on disk"
+    DO_NOT_TRACK=1 DISABLE_TELEMETRY=1 npx -y skills@1.13.1 update "$name" -g -y >/dev/null \
+      || die "skills CLI update failed for $name (exit $?). Check the installed files and lock file before retrying."
     use_skill "$name"
     state="$(skill_state "$name")"
+    # The CLI can exit zero even when it found no matching installation.
+    case "$state" in
+      upstream) ;;
+      clean)
+        g merge-base --is-ancestor upstream mine ||
+          die "No new installed content. Use msl update $name --check to review the recorded update first."
+        printf '%s: installed content unchanged, remote freshness unverified.\n' "$name"
+        return 0 ;;
+      *) die "Cannot verify the updated files for $name. Inspect the live folder and lock file." ;;
+    esac
   fi
 
   # 2. Record it, and put your version back in the folder.
   if [ "$state" = upstream ]; then
     record_upstream "$name"
     checkout_mine
+    printf 'restored %s to %s in the live folder\n' "$name" "$(current_version)"
   fi
 
   if g merge-base --is-ancestor upstream mine; then
-    printf '%s is up to date (%s, upstream %s)\n' "$name" "$(current_version)" "$(latest_upstream_rev)"
+    if [ "$mode" = check ]; then
+      printf '%s has no pending local update (%s, recorded upstream %s)\n' "$name" "$(current_version)" "$(latest_upstream_rev)"
+    else
+      printf '%s is up to date with recorded upstream %s (%s)\n' "$name" "$(latest_upstream_rev)" "$(current_version)"
+    fi
     return 0
   fi
   rev="$(latest_upstream_rev)"
 
   # 3. Report (--check), take, or merge for review.
   if [ "$mode" = check ]; then
-    printf 'upstream %s is available for %s and not in your version yet (%s). Nothing was changed.\n' "$rev" "$name" "$(current_version)"
-    printf 'To take it: msl update %s' "$name"
+    printf 'Recorded upstream %s has not been applied to %s (%s).\n' "$rev" "$name" "$(current_version)"
+    printf 'To take it: msl update %s --no-fetch' "$name"
     if has_refinements; then printf ' (merged with your refinements for review first)\n'; else printf ' (you have no refinements, so it applies directly)\n'; fi
     printf '\n# what upstream changed (last upstream in your version -> upstream %s)\n' "$rev"
     g diff "$(g merge-base mine upstream)" upstream
     return 0
   fi
-  if [ "$mode" = take ]; then
+  if [ "$mode" = take-upstream ]; then
     drop_merge "$name"
     v="$(take_upstream "$name" "took upstream $rev as-is (local refinements dropped)")" || version_failed "$name"
     printf '%s: %s now runs upstream %s as published; earlier versions stay in msl history\n' "$v" "$name" "$rev"
@@ -1388,6 +1407,8 @@ msl $MSL_VERSION: meta-skill-loop bookkeeping (data in $(tilde "$MSL_HOME"))
   msl revert <name> <vN>             undo one version, keep the rest
   msl rollback <name> <vN> [--yes]   go back to a version
   msl update <name> [--check] [--no-fetch] | --apply [-m s] [--fixes ids] | --abort | --take-upstream
+    --check is local only. It can record an existing install and restore the live folder.
+    --no-fetch skips the installer. Otherwise update and --take-upstream can run a global skills@1.13.1 update.
 
   msl path <name> | msl git <name> <git args…> | msl init | msl version
 EOF

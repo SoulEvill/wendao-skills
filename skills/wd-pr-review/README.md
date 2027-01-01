@@ -6,10 +6,10 @@ security, reliability, performance, tests, and docs. The agent follows
 
 ## First review
 
-Install for Cursor:
+Install for Cursor from the root of a reviewed catalog checkout.
 
 ```sh
-npx skills@latest add SoulEvill/wendao-skills --skill wd-pr-review --agent cursor -g
+npx skills@1.13.1 add "$PWD" --skill wd-pr-review --agent cursor -g
 ```
 
 In Cursor or Claude Code, invoke `/wd-pr-review`. In Codex, invoke `$wd-pr-review`.

@@ -51,9 +51,18 @@ def _binding(checkout, workspace=None, expect_map=None):
                 or not registered.parent.samefile(current)):
             raise ValueError("Stale Git worktree registration")
     explicit = workspace if workspace is not None else os.environ.get("CONTEXT_WORKSPACE")
-    path = Path(explicit) if explicit is not None else main.parent / "workspace.json"
+    if explicit is not None:
+        path = Path(explicit)
+    else:
+        path = main.parent / f"workspace.{main.name}.json"
+        try:
+            # lstat sees dangling links so only an absent entry selects the default.
+            if path.lstat().st_nlink != 1:
+                raise ValueError("Expected a regular named map without hard links")
+        except FileNotFoundError:
+            path = main.parent / "workspace.json"
     if path.is_symlink() or not path.is_file():
-        raise ValueError("Missing trusted workspace.json outside the product checkout")
+        raise ValueError("Missing or invalid trusted workspace map outside the product checkout")
     path = path.resolve(strict=True)
     if main in path.parents or current in path.parents:
         raise ValueError("Keep the workspace map outside product checkouts")
@@ -144,7 +153,7 @@ def start_session(checkout, name, task=None, *, workspace=None, expect_map=None)
 
 def read(
     checkout, task=None, revision=None, *, workspace=None, session=None, resume=False, changed=(),
-    preview=False, expect_map=None,
+    preview=False, expect_map=None, area=None,
 ):
     path, rules, digest = _binding(checkout, workspace, expect_map)
     if session is not None:
@@ -177,15 +186,21 @@ def read(
     if isinstance(changed, (str, bytes, dict)):
         raise ValueError("Use a sequence of changed paths")
     changed = tuple(changed)
+    if area is not None and (changed or task is not None or resume):
+        raise ValueError("Read a named area separately from changed paths and working notes")
     select = context.preview if preview else context.load
     result = select(
         path,
         changed=changed,
-        use=[] if changed else ["project"],
+        use=[] if changed else [area if area is not None else "project"],
         task=task,
-        revision=revision,
+        # Explicit areas can include policy. Resolve the current approved ref once,
+        # then require a supplied/session pin to match it before returning any body.
+        revision=None if area is not None else revision,
         expected_map_sha256=digest,
     )
+    if area is not None and not preview and revision is not None and revision != result["revision"]:
+        raise ValueError("Named area requires the current knowledge revision. Review and re-pin.")
     if session is not None:
         result["session"] = session
     if expect_map is not None or "CONTEXT_EXPECT_MAP" in os.environ:
@@ -205,6 +220,7 @@ def main():
     group.add_argument("--session", help="Use an existing named snapshot")
     group.add_argument("--start", help="Create a new snapshot, optionally with --task")
     parser.add_argument("--changed", action="append", default=[], help="Repository-relative file")
+    parser.add_argument("--area", help="Only this named area of the approved map")
     parser.add_argument("--revision", help="Use a full knowledge commit ID")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="Load documents and omit their text")
@@ -215,7 +231,7 @@ def main():
         if opts.start is not None:
             if opts.preview:
                 parser.error("--preview cannot create a session")
-            if opts.revision or opts.changed or opts.resume:
+            if opts.revision or opts.changed or opts.resume or opts.area is not None:
                 parser.error("--start pins the latest revision. Use --task to assign a plan.")
             print(
                 json.dumps(
@@ -233,6 +249,7 @@ def main():
             session=opts.session,
             resume=opts.resume,
             changed=opts.changed,
+            area=opts.area,
             preview=opts.preview,
             expect_map=opts.expect_map,
         )
