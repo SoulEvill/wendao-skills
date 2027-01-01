@@ -14,7 +14,10 @@ PORTFOLIO_TEST_T3=/absolute/path/to/t3 python3 -IB -m unittest discover -s tests
 
 Require a zero exit with no skips. Check that `test_native` and
 `test_two_servers` both ran. Report passed, failed and skipped counts
-locally. The two-server test simulates a manual relay on a single host.
+locally. `test_native` includes the [upgrade rehearsal](../../skills/wd-portfolio/README.md#change-a-workflow-and-roll-back).
+It recovers the original waiting run, drains work and checks the WIP limit
+and retained evidence across upgrade and rollback.
+The two-server test simulates a manual relay on a single host.
 It cannot verify a cross-organization channel. Stop before installing
 anything on the intended server.
 

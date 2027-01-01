@@ -7,14 +7,13 @@ import os
 from pathlib import Path
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 
-import sys
-from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills" / "wd-portfolio"))
-from install import definition
+from install import definition, write_once
 
 T3 = os.environ.get("PORTFOLIO_TEST_T3")
 ITEM = dict(id="CASE-1", project="Example", initiative="Build", outcome="Measure drift", next="Read diff",
@@ -69,7 +68,9 @@ class Native(unittest.TestCase):
         (home/"userdata").mkdir(parents=True)
         (home/"workflows").mkdir()
         (home/"userdata/settings.json").write_text('{"workflowsEnabled":true,"defaultRuntimeMode":"approval-required"}')
-        (home/"workflows/wd-portfolio.ts").write_text(definition({"Other":"other"},pulse=True,view=str(self.tmp/"wd-portfolio-view.json")))
+        self.path = home / "workflows/wd-portfolio.ts"
+        self.settings = dict(projects={"Other":"other"}, pulse=True, view=str(self.tmp/"wd-portfolio-view.json"))
+        write_once(self.path, definition(**self.settings))
         self.env=dict(HOME=str(self.tmp),USER="pilot",PATH="/usr/bin:/bin",TMPDIR=str(self.tmp),
             T3CODE_HOME=str(home),T3CODE_WORKFLOWS=str(home/"workflows"),T3CODE_TELEMETRY_ENABLED="false",
             T3CODE_TELEMETRY_TIER="off",DO_NOT_TRACK="1",OTEL_SDK_DISABLED="true",
@@ -82,21 +83,85 @@ class Native(unittest.TestCase):
         self.assertEqual(r.returncode,0,r.stderr[:320])
         return json.loads(r.stdout)
 
-    def run_native(self,key,payload,workflow="wd-portfolio"):
-        run=self.call("start",workflow,"--key",key,"--input",json.dumps(payload))["run"]
+    def wait_for(self, run, status):
         for _ in range(30):
-            if run["status"]=="waiting" and key=="resume":
-                subprocess.run([T3,"workflow","signal",'{"choice":"Release"}',"--run",run["runId"],"--wait","resume"],
-                               env=self.env,cwd=self.tmp,check=True,timeout=12,stdout=subprocess.DEVNULL)
-            elif run["status"]!="running":
-                break
+            if run["status"] == status:
+                return run
+            self.assertIn(run["status"], ("running", "waiting"), str(run)[:500])
             time.sleep(.08)
-            run=self.call("show",run["runId"])["run"]
-        self.assertEqual(run["status"],"completed",str(run)[:500])
-        return run["result"]
+            run = self.call("show", run["runId"])["run"]
+        self.fail(f"Expected {status}, got {run}")
+
+    def answer(self, run, choice):
+        subprocess.run([T3, "workflow", "signal", json.dumps({"choice": choice}),
+                        "--run", run["runId"], "--wait", "resume"],
+                       env=self.env, cwd=self.tmp, check=True, timeout=12,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+        return self.wait_for(run, "completed")
+
+    def start_run(self, key, payload, workflow="wd-portfolio"):
+        return self.call("start", workflow, "--key", key, "--input", json.dumps(payload))["run"]
+
+    def run_native(self, key, payload, workflow="wd-portfolio"):
+        return self.wait_for(self.start_run(key, payload, workflow), "completed")["result"]
 
     def post(self,key,**args):
         return self.run_native(key,{"command":args})["ok"]
+
+    def board(self):
+        return {e["key"]: e["value"] for e in self.call("store", "list", "portfolio/v1/")}
+
+    def check_limit(self, key, version, expected):
+        payload = dict(command=dict(op="create", item=dict(ITEM, id="CASE-2")))
+        run = self.wait_for(self.start_run(key, payload), "completed")
+        self.assertEqual((run["version"], run["result"]), (version, expected))
+
+    def rehearse_upgrade(self, pending, before):
+        # Only this synthetic release changes wd-portfolio. Keep v1 store keys.
+        original = self.path.read_text()
+        header = 'workflow("wd-portfolio",{version:2,'
+        self.assertEqual(original.count(header), 1)
+        candidate = definition(**self.settings, limit=1).replace(header, header.replace(":2", ":3"))
+
+        def decision(retired):
+            run = self.call("show", pending["runId"])["run"]
+            self.assertEqual((run["runId"], run["version"], run["status"], run["detail"], run["retired"]),
+                             (pending["runId"], 2, "waiting", "resume", retired))
+            self.assertEqual(self.board(), before)
+            return run
+
+        def drained():
+            for status in ("running", "waiting", "paused"):
+                self.assertEqual(self.call("list", "--status", status), [])
+
+        # Deliberately violate the drain rule in the disposable home only.
+        self.path.write_text(candidate)
+        with self.server():
+            decision(retired=True)
+        self.path.write_text(original)
+        with self.server():
+            restored = decision(retired=False)
+            done = self.answer(restored, "Keep held")
+            self.assertEqual(done["runId"], pending["runId"])
+            self.assertEqual(done["result"], dict(ok=False, message="kept held"))
+            self.assertEqual(self.board(), before)
+            drained()
+
+        # Change files only between server lifetimes. Probe with fresh keys.
+        self.path.write_text(candidate)
+        with self.server():
+            self.check_limit("upgrade", 3, dict(ok=False, message="WIP limit"))
+            self.assertEqual(self.board(), before)
+            rev = before["portfolio/v1/item/CASE-1"]["revision"]
+            self.assertTrue(self.post("new-fact", op="report", id="CASE-1", revision=rev,
+                                      event="upgrade", summary="v3 evidence", thread="", link=""))
+            after = self.board()
+            fact = "portfolio/v1/fact/CASE-1/upgrade"
+            self.assertEqual(after[fact]["summary"], "v3 evidence")
+            self.assertEqual(after, {**before, fact: after[fact]})
+            drained()
+        self.path.write_text(original)
+        return after
 
     def test_native(self):
         def read():
@@ -132,12 +197,25 @@ class Native(unittest.TestCase):
             tick=dt.datetime.now(dt.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00","Z")
             self.assertEqual(self.run_native("pulse",{"scheduledAt":tick},"wd-pulse")["held"],["CASE-1"])
             self.assertFalse(self.run_native("unbound",dict(id="CASE-1",project="example",brief="Check",revision=1),"wd-assignment")["ok"])
+            rev = before[0]["value"]["revision"]
+            resume = dict(command=dict(op="resume", id="CASE-1", revision=rev))
+            pending = self.wait_for(self.start_run("pending", resume), "waiting")
+            self.assertFalse(pending["retired"])
+            board = self.board()
+            with self.assertRaisesRegex(ValueError, "different installed definition"):
+                write_once(self.path, definition(**self.settings, limit=1))
+            self.assertEqual(self.path.read_text(), definition(**self.settings))
+        after = self.rehearse_upgrade(pending, board)
         with self.server():
-            self.assertEqual(read(),before)
-            rev=before[0]["value"]["revision"]
-            self.assertTrue(self.post("resume",op="resume",id="CASE-1",revision=rev))
+            self.assertEqual(read(), before)
+            self.assertEqual(self.board(), after)
+            self.assertEqual(self.call("show", pending["runId"])["run"]["status"], "completed")
+            self.check_limit("rollback", 2, dict(ok=True, message="created 1"))
+            self.assertEqual(self.board()["portfolio/v1/item/CASE-2"]["state"], "Active")
+            retry = self.wait_for(self.start_run("resume", resume), "waiting")
+            self.assertTrue(self.answer(retry, "Release")["result"]["ok"])
             self.assertTrue(publish(0))
             self.assertFalse(self.post("badclose",op="close",id="CASE-1",revision=rev+1,event="e1",next="Old"))
             self.assertTrue(self.post("report",op="report",id="CASE-1",revision=rev+1,event="verified",summary="tests",thread="",link=""))
             self.assertTrue(self.post("close",op="close",id="CASE-1",revision=rev+1,event="verified",next="Verified"))
-            self.assertEqual(read()[0]["value"]["state"],"Done")
+            self.assertEqual(self.board()["portfolio/v1/item/CASE-1"]["state"],"Done")

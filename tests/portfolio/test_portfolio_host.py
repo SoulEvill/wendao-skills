@@ -75,6 +75,38 @@ class Host(unittest.TestCase):
         with self.assertRaises(ValueError):
             install.write_once(self.path/"workflows/new.ts","conflict")
 
+    def test_installer_checks_disk_only_and_refuses_replacement(self):
+        repo = self.path / "project"
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        profile = self.path / "profile.json"
+        config = dict(home=str(self.path), workflows=str(self.path / "workflows"),
+                      projects={"Docs": str(repo)}, bindings={"Docs": "example"},
+                      coordinator="Docs", cli=sys.executable)
+        profile.write_text(json.dumps(config))
+        profile.chmod(0o600)
+
+        def invoke(*args):
+            return subprocess.run([sys.executable, "-IB", install.__file__, *args, profile],
+                                  cwd=self.path, env={"HOME": str(self.path), "PATH": "/usr/bin:/bin"},
+                                  text=True, capture_output=True, timeout=10)
+
+        path = self.path / "workflows/wd-portfolio.ts"
+        self.assertIn("not installed", invoke("--check").stdout)
+        self.assertFalse(path.exists())
+        installed = invoke()
+        self.assertEqual(installed.returncode, 0, installed.stderr)
+        original = path.read_bytes()
+        matched = invoke("--check")
+        self.assertIn("matches on disk", matched.stdout)
+        profile.write_text(json.dumps(dict(config, limit=1)))
+        for args in (("--check",), ()):
+            conflict = invoke(*args)
+            self.assertNotEqual(conflict.returncode, 0)
+            self.assertIn("different installed definition", conflict.stderr)
+            self.assertEqual(path.read_bytes(), original)
+        for result in (installed, matched):
+            self.assertIn("Server not checked", result.stdout)
+
     def test_scoped_and_payload_free(self):
         reply=dict(threadId="workflow:1",projectId="p",pendingRequestCount=1,
                    link="https://example.org/thread",status="waiting",settled=False)

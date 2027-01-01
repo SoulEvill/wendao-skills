@@ -6,18 +6,60 @@ on Jira, a particular repository host, a personal account or mobile connectivity
 
 ## What happens when a profile changes
 
-`install.py --check` distinguishes a new installation from a matching definition
-and rejects a different one. Before starting a workflow, the CLI compares the
+`install.py --check` distinguishes a missing file from a matching definition
+and rejects a different one. Before starting a workflow, `wd.py` compares the
 installed file with the selected release rendered for the profile. If the
 definition is missing or differs, it stops before submitting. Read-only status
 remains available. This check covers the file on disk. It cannot confirm what
 the server has loaded or suspend a scheduled run.
 
-For changes to project bindings, model, pulse, view or limits, first compare
-the proposed profile on a disposable server. Keep the previous profile and
-release together. Do not replace a running definition or assume open work
-can migrate. Resolve pending runs and review a versioned upgrade separately.
-After deployment, verify a manual pulse, an existing item and its evidence.
+## Change a workflow and roll back
+
+**Refuse hot replacement and any switch with pending work, even across a
+restart.** On T3 0.1.18, removing v2 while a hold decision was open left
+the original run `waiting` with `retired: true`. Restoring v2 allowed the
+same run to finish. A visible question alone does not prove it can proceed.
+
+1. Rehearse both directions on a disposable home with synthetic data. Keep the
+   previous reviewed folder, private profile and exact rendered file together
+   outside workflow discovery. For changes to bindings, model, pulse, view or
+   limits, review a release that bumps each affected workflow's `version` in
+   `wd-portfolio.ts`. A profile change alone does not bump it. Require compatible
+   record and receipt formats in both directions. Stop for a separate migration
+   if either release cannot read the other's writes.
+2. On the approved host, freeze submissions and account for scheduled starts.
+   Use the approved CLI for the selected home. Run `t3 workflow list --status
+   waiting --limit 500 --json` and repeat for `running` and `paused`. Follow
+   all pages with `--before LAST_RUN_ID`. Check `wd-portfolio`, `wd-assignment`
+   and `wd-pulse` together. Inspect each open run with `t3 workflow show RUN_ID
+   --json`. Let the original version finish. Only the owner answers a hold
+   decision. Never cancel or recreate a run to clear the list. If a run is
+   retired, restore its exact release under maintenance before continuing.
+   Stop if other pending versions would be displaced or coverage is incomplete.
+3. With the queue drained, privately capture `t3 workflow store list portfolio/v1/
+   --json` and the original run IDs. Recheck the queue and stop the server
+   under exclusive maintenance. If new work could have started, restart with
+   the old definition and repeat the drain. Preserve a supported host backup.
+4. With the server stopped, move the old definition outside discovery. Select
+   the matching reviewed folder and profile, then run the deployment checks
+   and installer below against the same home. Require a matching `--check`
+   after installation. On conflict stop and investigate. Never force overwrite.
+5. Restart with submissions still frozen. Compare all item and evidence keys
+   and values, including revisions and holds. Check prior run IDs. For each
+   affected workflow use an approved fresh request and inspect its version,
+   result and observable effect with `workflow show` and readback. Reusing a
+   key can return an old result. A manual pulse proves only pulse behavior.
+   Keep writes closed if the intended behavior cannot be verified.
+6. To roll back, repeat the drain and checks using the **current** data.
+   Restore the saved release, profile and definition while stopped. Verify
+   the old behavior and every record added since upgrade before reopening.
+   Reverting the store to an earlier snapshot would lose later evidence.
+
+The disposable rehearsal changes only `wd-portfolio` from v2 (limit 2) to
+synthetic v3 (limit 1). With one held active or review item, v3 rejects a
+second active item with `WIP limit`. Restored v2 accepts the same input under
+a fresh key and retains evidence written by v3. Use this write probe only
+on synthetic data. This release ships v2.
 
 ## Deployment
 
@@ -39,9 +81,8 @@ before an upgrade. No running server, profile, token or database ships here.
 3. Check the profile first with `python3 -IB install.py --check "$HOME/.config/wd-portfolio.json"`.
    Verify the project IDs and source identity independently. Then run
    `python3 -IB install.py "$HOME/.config/wd-portfolio.json"` from this
-   reviewed copy. It creates a definition or checks for an exact match. Explicitly
-   review upgrades, bump the affected versions, keep old definitions available
-   while their runs are open and preserve the server state for recovery.
+   reviewed copy. It creates a definition or checks for an exact match. For
+   an existing deployment follow the [upgrade procedure](#change-a-workflow-and-roll-back).
 4. Confirm the boundary below before enabling any write. Install this folder under the approved skills directory as `wd-portfolio`.
    Use the coordinator checkout to run `python3 -IB /trusted/wd-portfolio/wd.py pulse`.
    Create one synthetic item using SKILL.md and verify it with get, then test

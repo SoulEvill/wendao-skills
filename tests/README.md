@@ -23,6 +23,19 @@ rerun the printed suite with `uv run --locked python -m unittest discover -s tes
 substituting `tests/pr_review` for review fixtures, or run `bash tests/meta_loop/run.sh`.
 Run `bash tests/package.sh` separately for the networked installer check.
 
+For just the native portfolio state and [upgrade rehearsal](../skills/wd-portfolio/README.md#change-a-workflow-and-roll-back),
+use an approved T3 0.1.18 executable and allow loopback on the test worker.
+
+```sh
+PORTFOLIO_TEST_T3=/absolute/path/to/t3 uv run --locked python -IB -m unittest discover -s tests/portfolio -p test_portfolio_native.py -v
+```
+
+Require one pass with no skip. The fixture uses a temporary home, disables
+telemetry and starts the same local server home with two versions in turn.
+It deliberately retires a waiting synthetic decision, restores and completes
+the original run, then checks the drained upgrade and rollback by WIP behavior
+and store readback. It exercises neither a live upgrade nor a model call.
+
 The installation check discovers every catalog skill and compares its installed
 files with the source for Cursor, Claude Code, and Codex. A temporary two-skill
 catalog also exercises flat and grouped installation. It needs network access

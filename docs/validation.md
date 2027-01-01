@@ -26,6 +26,7 @@ every claim. Keep expected results and private notes outside the reviewer input.
 | Deliver review | Freeze the comparison, compare paths and local Git bytes, then emit | Reject missing paths, spoofed text, wrong pin, extra fields or writer notes before delivery |
 | Judge a change | Reproduce the consequence, cite the applicable rule, separate unknowns | Repeat on a permitted variant and one missing the rule |
 | Capture feedback | One open record, identical installed files, clean and unchanged version | A record cannot publish an edit |
+| Upgrade a portfolio workflow | After draining, fresh runs enforce each version's WIP limit and rollback retains new evidence | Removing v2 with a decision pending marks the run retired. Restore v2 and complete that same run. |
 
 For a consequential or ambiguous finding, use a fresh reviewer with the verified
 diff, scoped evidence and acceptance tests. Withhold the writer rationale and the

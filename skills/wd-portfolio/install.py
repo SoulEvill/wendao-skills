@@ -101,9 +101,9 @@ if __name__ == "__main__":
         path, data = verify_definition(profile, required=False)
         if args.check:
             state = "Definition matches on disk." if path.exists() else "Workflow not installed."
-            print("Profile format and local paths verified.", state, "Check target identities separately.")
+            print("Profile format and local paths verified.", state, "Server not checked. Verify target identities separately.")
             sys.exit(0)
         write_once(path, data)
     except ValueError as error:
         parser.error(str(error))
-    print("Verified definition on disk. Confirm with a manual wd-pulse run.")
+    print("Verified definition on disk. Server not checked. Verify each changed workflow with a fresh run.")
