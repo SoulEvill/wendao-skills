@@ -27,17 +27,21 @@ same run to finish. A visible question alone does not prove it can proceed.
    `wd-portfolio.ts`. A profile change alone does not bump it. Require compatible
    record and receipt formats in both directions. Stop for a separate migration
    if either release cannot read the other's writes.
-2. On the approved host, freeze submissions and account for scheduled starts.
-   Use the approved CLI for the selected home. Run `t3 workflow list --status
-   waiting --limit 500 --json` and repeat for `running` and `paused`. Follow
-   all pages with `--before LAST_RUN_ID`. Check `wd-portfolio`, `wd-assignment`
-   and `wd-pulse` together. Inspect each open run with `t3 workflow show RUN_ID
-   --json`. Let the original version finish. Only the owner answers a hold
+2. Freeze submissions on the approved host. T3 0.1.18 has no `--status queued`
+   filter. Stop if you cannot rule out queued or scheduled starts during the
+   switch. For the selected home run
+   `t3 workflow list --status waiting --limit 500 --json` and repeat for
+   `running` and `paused`. When stderr says more runs follow, repeat the same
+   filter with `--before LAST_RUN_ID` using the last `runId` on that page.
+   Check `wd-portfolio`, `wd-assignment` and `wd-pulse` together. Inspect each
+   open run with `t3 workflow show RUN_ID --json`. A paused run also blocks
+   the switch. Let the original version finish. Only the owner answers a hold
    decision. Never cancel or recreate a run to clear the list. If a run is
    retired, restore its exact release under maintenance before continuing.
    Stop if other pending versions would be displaced or coverage is incomplete.
-3. With the queue drained, privately capture `t3 workflow store list portfolio/v1/
-   --json` and the original run IDs. Recheck the queue and stop the server
+3. Once all three lists are clear of portfolio runs, privately capture
+   `t3 workflow store list portfolio/v1/ --json` and the original run IDs.
+   Recheck all three lists and stop the server
    under exclusive maintenance. If new work could have started, restart with
    the old definition and repeat the drain. Preserve a supported host backup.
 4. With the server stopped, move the old definition outside discovery. Select
@@ -59,7 +63,9 @@ The disposable rehearsal changes only `wd-portfolio` from v2 (limit 2) to
 synthetic v3 (limit 1). With one held active or review item, v3 rejects a
 second active item with `WIP limit`. Restored v2 accepts the same input under
 a fresh key and retains evidence written by v3. Use this write probe only
-on synthetic data. This release ships v2.
+on synthetic data. This release ships v2. The rehearsal does not test
+scheduled starts, queued dispatch, simultaneous versions of one workflow
+or version changes to `wd-pulse` or `wd-assignment`.
 
 ## Deployment
 
@@ -226,8 +232,8 @@ without execution. The selected project model is optional. No external writes,
 PR approvals, webhook, network polling or automatic merges are configured.
 A six-hour pulse when enabled checks owner decisions, waits, holds and active
 items without links or with a plan older than one day. It makes no model calls.
-Its first scheduled run is one interval after loading. It requires an online
-server. There is no background delivery to an external chat.
+Scheduling requires an online server. Verify first-run timing and restart
+behavior on the target host. There is no background delivery to an external chat.
 
 ## Verification and recovery
 

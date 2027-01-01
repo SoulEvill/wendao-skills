@@ -130,9 +130,10 @@ class Native(unittest.TestCase):
             self.assertEqual(self.board(), before)
             return run
 
-        def drained():
-            for status in ("running", "waiting", "paused"):
-                self.assertEqual(self.call("list", "--status", status), [])
+        def drain_blockers():
+            # This home contains only the fixture. Any listed run blocks the switch.
+            return [(status, run["runId"]) for status in ("running", "waiting", "paused")
+                    for run in self.call("list", "--status", status, "--limit", "500")]
 
         # Deliberately violate the drain rule in the disposable home only.
         self.path.write_text(candidate)
@@ -141,11 +142,12 @@ class Native(unittest.TestCase):
         self.path.write_text(original)
         with self.server():
             restored = decision(retired=False)
+            self.assertEqual(drain_blockers(), [("waiting", pending["runId"])])
             done = self.answer(restored, "Keep held")
             self.assertEqual(done["runId"], pending["runId"])
             self.assertEqual(done["result"], dict(ok=False, message="kept held"))
             self.assertEqual(self.board(), before)
-            drained()
+            self.assertEqual(drain_blockers(), [])
 
         # Change files only between server lifetimes. Probe with fresh keys.
         self.path.write_text(candidate)
@@ -159,7 +161,7 @@ class Native(unittest.TestCase):
             fact = "portfolio/v1/fact/CASE-1/upgrade"
             self.assertEqual(after[fact]["summary"], "v3 evidence")
             self.assertEqual(after, {**before, fact: after[fact]})
-            drained()
+            self.assertEqual(drain_blockers(), [])
         self.path.write_text(original)
         return after
 
