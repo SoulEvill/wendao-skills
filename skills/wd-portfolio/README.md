@@ -4,6 +4,21 @@ Version 1 records, version 2 workflow definitions. Tested on T3 Code 0.1.18.
 Use the portable folder with a separate approved profile per server. No dependency
 on Jira, a particular repository host, a personal account or mobile connectivity.
 
+## What happens when a profile changes
+
+`install.py --check` distinguishes a new installation from a matching definition
+and rejects a different one. Before starting a workflow, the CLI compares the
+installed file with the selected release rendered for the profile. If the
+definition is missing or differs, it stops before submitting. Read-only status
+remains available. This check covers the file on disk. It cannot confirm what
+the server has loaded or suspend a scheduled run.
+
+For changes to project bindings, model, pulse, view or limits, first compare
+the proposed profile on a disposable server. Keep the previous profile and
+release together. Do not replace a running definition or assume open work
+can migrate. Resolve pending runs and review a versioned upgrade separately.
+After deployment, verify a manual pulse, an existing item and its evidence.
+
 ## Deployment
 
 Use Python 3.11+, Git and a reviewed local T3 CLI on a POSIX host. If the

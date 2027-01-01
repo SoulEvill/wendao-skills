@@ -15,10 +15,10 @@ import sys
 import time
 
 if __package__:
-    from . import dashboard, observe, views, exchange
+    from . import dashboard, observe, views, exchange, install
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import dashboard, observe, views, exchange
+    import dashboard, observe, views, exchange, install
 
 ROOT = "portfolio/v1/"
 STATES = ("Decision","Active","Review","Waiting","Ready","Inbox","Parked","Done")
@@ -92,6 +92,7 @@ def call(config,*args):
 def start(config,name,payload,attempt=''):
     if config.get("allowCliPayloads") is not True:
         raise ValueError("This CLI requires command-line payloads. Confirm host isolation with the owner first")
+    install.verify_definition(config)
     source=json.dumps(payload,ensure_ascii=False,sort_keys=True,separators=(",",":"))
     if len(source.encode())>90000:
         raise ValueError("Request too large for the CLI")

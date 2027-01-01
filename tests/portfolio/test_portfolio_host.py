@@ -85,9 +85,37 @@ class Host(unittest.TestCase):
             self.assertTrue(observe.delegated("t3",ids,{"A":"p"})[ids[0]]["waitingForInput"])
             self.assertEqual(request.call_args.args[0][-3:],["--messages","0","--json"])
 
+    def test_start_checks_the_exact_installed_definition(self):
+        path = self.path/"workflows/wd-portfolio.ts"
+        config = dict(home=str(self.path), workflows=str(path.parent),
+                      bindings={"Docs": "example"}, allowCliPayloads=True)
+        run = dict(runId="1", status="completed", result=dict(ok=True))
+        with patch.object(wd, "call", return_value=dict(run=run)) as call:
+            with self.assertRaisesRegex(ValueError, "missing"):
+                wd.start(config, "wd-pulse", {})
+            install.write_once(path, install.definition(config["bindings"]))
+            for change in (dict(limit=3), dict(pulse=True), dict(bindings={"Docs":"other"})):
+                with self.assertRaisesRegex(ValueError, "different"):
+                    wd.start({**config, **change}, "wd-pulse", {})
+            call.assert_not_called()
+            wd.start(config, "wd-pulse", {})
+            call.assert_called_once()
+            saved = path.read_text()
+            path.write_text(saved + "// drift")
+            with self.assertRaisesRegex(ValueError, "different"):
+                wd.start(config, "wd-pulse", {})
+            self.assertEqual(path.read_text(), saved + "// drift")
+            path.unlink()
+            other = self.path/"copy.ts"
+            other.write_text(saved)
+            path.symlink_to(other)
+            with self.assertRaisesRegex(ValueError, "symlink"):
+                wd.start(config, "wd-pulse", {})
+            call.assert_called_once()
+
     def test_identical_retry_vs_intentional_new_attempt(self):
         run=dict(runId="1",status="completed",result=dict(ok=True))
-        with patch.object(wd,"call",return_value=dict(run=run)) as call:
+        with patch.object(install, "verify_definition"), patch.object(wd,"call",return_value=dict(run=run)) as call:
             for attempt in ["","", "confirmed-rejection-2"]:
                 wd.start({"allowCliPayloads":True},"wd-portfolio",dict(command={"op":"close"}),attempt)
             a,b,c=[x.args[-1] for x in call.call_args_list]

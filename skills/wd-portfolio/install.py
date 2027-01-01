@@ -31,15 +31,34 @@ def definition(projects, model=None, pulse=False, limit=2, view=None):
             .replace("/*WORKER_MODEL*/null", json.dumps(model)))
 
 
+def verify_definition(profile, *, required=True):
+    """Compare the trusted on-disk workflow with this release and its host settings."""
+    root = Path(profile["home"])
+    dest = Path(profile["workflows"])
+    if dest != root / "workflows" or not dest.is_absolute() or dest.resolve() != dest:
+        raise ValueError("use a trusted absolute workflow directory")
+    path = dest / "wd-portfolio.ts"
+    data = definition(profile["bindings"], profile.get("model"), profile.get("pulse") is True,
+                      profile.get("limit", 2), profile.get("view"))
+    if path.is_symlink():
+        raise ValueError("refuse workflow symlink")
+    if path.exists():
+        if not path.is_file() or path.read_bytes() != data.encode("utf-8"):
+            raise ValueError("different installed definition, review the workflow and profile before proceeding")
+    elif required:
+        raise ValueError("missing workflow definition, verify deployment first")
+    return path, data
+
+
 def write_once(path, data):
     if path.resolve()!=path or path.is_symlink():
         raise ValueError("refuse symlink")
     if path.exists():
-        if path.read_text() == data:
+        if path.is_file() and path.read_bytes() == data.encode("utf-8"):
             return
         raise ValueError("different installed definition, review and version it before replacing")
     path.parent.mkdir(exist_ok=True, parents=True, mode=0o700)
-    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, prefix=".wd-") as f:
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, prefix=".wd-") as f:
         f.write(data)
         f.flush()
         os.link(f.name, path)
@@ -78,13 +97,13 @@ if __name__ == "__main__":
     cli = Path(profile["cli"])
     if not cli.is_absolute() or not cli.is_file() or not os.access(cli,os.X_OK):
         parser.error("Set an approved absolute T3 executable")
-    dest = Path(profile["workflows"])
-    if dest != Path(profile["home"])/"workflows" or not dest.is_absolute() or dest.resolve()!=dest:
-        sys.exit("use a trusted absolute workflow directory")
-    data = definition(profile["bindings"],
-               profile.get("model"), profile.get("pulse") is True, profile.get("limit", 2), profile.get("view"))
-    if args.check:
-        print("Profile format and local paths verified. Check target identities separately.")
-        sys.exit(0)
-    write_once(dest / "wd-portfolio.ts", data)
+    try:
+        path, data = verify_definition(profile, required=False)
+        if args.check:
+            state = "Definition matches on disk." if path.exists() else "Workflow not installed."
+            print("Profile format and local paths verified.", state, "Check target identities separately.")
+            sys.exit(0)
+        write_once(path, data)
+    except ValueError as error:
+        parser.error(str(error))
     print("Verified definition on disk. Confirm with a manual wd-pulse run.")
