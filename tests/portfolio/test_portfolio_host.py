@@ -24,7 +24,7 @@ class Host(unittest.TestCase):
         facts = {"DOC-1": [fact("assignment-retry")], "DOC-2": [fact("assignment-first")]}
         config = dict(cli="test", projects={}, bindings={})
         failed = dict(run=dict(status="failed"), steps=[])
-        reservations = [dict(key="portfolio-receipt/v1/assignment-"+k, value="DOC-1@2")
+        reservations = [dict(key="portfolio-receipt/v1/assignment/"+k, value="DOC-1@2")
                         for k in ("first", "retry")]
         def call(_, *args):
             if args[0] == "store":
@@ -43,6 +43,12 @@ class Host(unittest.TestCase):
             self.assertEqual(wd.snapshot(config)["failures"], [])
             failed["run"]["status"] = "completed"
             self.assertTrue(wd.snapshot(config)["failures"])
+            failed["run"]["result"] = {"ok": True}
+            self.assertTrue(wd.snapshot(config)["failures"])
+            failed["run"]["result"] = {"ok": False, "message": "invalid evidence"}
+            self.assertEqual(wd.snapshot(config)["failures"], [])
+            failed["run"]["status"] = "waiting"
+            self.assertEqual(wd.snapshot(config)["failures"], [])
 
     def test_private_view_fails_closed(self):
         f=self.path/"wd-portfolio-view.json"
@@ -98,6 +104,21 @@ class Host(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError,"coordinator"):
                         wd.main()
             call.assert_not_called()
+
+    def test_worker_cannot_claim_an_assignment_or_reconciliation(self):
+        import io
+        profile=self.path/"profile"
+        profile.write_text(json.dumps(dict(coordinator="A", home=str(self.path), allowWorkerReports=True)))
+        profile.chmod(0o600)
+        with patch.dict(wd.os.environ,{"T3CODE_THREAD_ID":"mcp:one"},clear=True), \
+             patch.object(wd,"scope",return_value="B"), patch.object(wd.observe,"observe") as observe, \
+             patch.object(sys,"argv",["wd.py","--profile",str(profile),"report"]):
+            for event in ("assignment-first","reconciled-first"):
+                payload=json.dumps(dict(op="report",id="DOC-1",event=event))
+                with patch.object(sys,"stdin",io.StringIO(payload)):
+                    with self.assertRaisesRegex(ValueError,"reserved"):
+                        wd.main()
+            observe.assert_not_called()
 
     def test_location_lookup_from_offline_and_live_views(self):
         import contextlib

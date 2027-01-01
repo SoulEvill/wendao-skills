@@ -79,7 +79,7 @@ item in a bound project. Supply `{"project":"Docs","id":"DOC-1","revision":2,"br
 T3 launches a supervised agent and attaches its structured result as evidence.
 A running acknowledgement is not proof of success. Check the returned workflow
 run and the resulting record. For a blocked or paused run, surface the reason.
-A retry is a separate attempt. For a failed or cancelled assignment, inspect
+A retry is a separate attempt. For a failed, cancelled or explicitly rejected assignment, inspect
 the run and any side effects first. Only after resolving the discrepancy can
 the coordinator use `apply` with a report on the original item and revision,
 event `reconciled-<runId>`, and the actual explanation and evidence. This clears

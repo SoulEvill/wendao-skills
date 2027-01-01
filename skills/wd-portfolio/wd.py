@@ -154,12 +154,16 @@ def snapshot(config,spec=None):
             continue
         try:
             info=call(config,"show",run)
-            if (info["run"]["status"] in ("failed","cancelled") and
+            status=info["run"]["status"]
+            outcome=info["run"].get("result")
+            rejected=(status=="completed" and isinstance(outcome,dict) and outcome.get("ok") is False)
+            if ((status in ("failed","cancelled") or rejected) and
                     (key,revision,"reconciled-"+run) in recorded):
                 continue
             in_flight[key].extend(s["threadId"] for s in info["steps"] if s.get("threadId"))
-            if info["run"]["status"] not in ("running","waiting"):
-                gaps.append(key+" · assignment without evidence · "+info["run"]["status"]+" · "+run+"@"+revision)
+            if status not in ("running","waiting"):
+                reason="rejected" if rejected else status
+                gaps.append(key+" · assignment without evidence · "+reason+" · "+run+"@"+revision)
         except (ValueError,subprocess.SubprocessError,KeyError):
             gaps.append(key+" · assignment unavailable")
     ids={e["thread"] for xs in facts.values() for e in xs}
@@ -258,6 +262,8 @@ def main():
     if args.action=="report":
         # Workers see no portfolio rows. Verify their current thread in their own registered project.
         cmd=json.load(sys.stdin)
+        if str(cmd.get("event","")).startswith(("assignment-","reconciled-")):
+            raise ValueError("Assignment and reconciliation event names are reserved")
         tid=os.environ.get("T3CODE_THREAD_ID","")
         if cmd.get("op")!="report" or not tid or cmd.get("thread",tid)!=tid:
             raise ValueError("Expected a report from an identified T3 thread")
