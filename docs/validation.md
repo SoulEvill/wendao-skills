@@ -1,7 +1,9 @@
 # Validation status
 
-This collection has package checks and synthetic fixture tests. It does not include
-a model-quality benchmark or an evaluation runner.
+Package checks and [review fixtures](../tests/README.md) include a repeatable
+comparison of one PR under three evidence conditions. The checks verify packet
+isolation and revision binding. A human or a separate evaluator must assess
+model responses.
 
 ## What must be verified
 

@@ -261,6 +261,55 @@ check "mark --fixed-in rejects an unknown version" fails msl feedback mark "$lfi
 msl revert grill-me "$lv" >/dev/null
 check "revert reopens feedback linked after the keep" grep -q '^status: open$' "$lf"
 
+echo "feedback with mktemp restricted to the entry directory"
+skill "$HOME/.agents/skills/private" private
+msl add private >/dev/null
+feedback_dir="$HOME/.meta-skill-loop/skills/private/feedback"
+mkdir "$HOME/restricted"
+cat > "$HOME/restricted/mktemp" <<'STUB'
+#!/bin/sh
+if [ "$#" != 1 ] || [ "${1%/*}" != "$FEEDBACK_DIR" ]; then
+  echo "mktemp outside feedback directory denied (${1:-no template})" >&2
+  exit 1
+fi
+exec "$REAL_MKTEMP" "$1"
+STUB
+chmod +x "$HOME/restricted/mktemp"
+private_msl() {
+  REAL_MKTEMP="$(command -v mktemp)" FEEDBACK_DIR="$feedback_dir" PATH="$HOME/restricted:$PATH" msl "$@"
+}
+id="$(echo evidence | private_msl feedback add private -t local | awk 'NR == 1 { print $1 }')"
+entry="$feedback_dir/$id.md"
+check "recording works with only private staging" grep -q '^status: open$' "$entry"
+cp "$entry" "$HOME/original"
+echo refinement >> "$HOME/.agents/skills/private/SKILL.md"
+check "keep --fixes works with only private staging" private_msl keep private -m refine --fixes "$id"
+check "keep records v2" test "$(version_of private)" = v2
+check "private feedback is applied" grep -q '^status: applied$' "$entry"
+check "private feedback links to v2" grep -q '^fixed_in: v2$' "$entry"
+check "undo works with only private staging" private_msl revert private v2
+check "undo reopens the original entry without fixed_in" cmp "$HOME/original" "$entry"
+
+# Fail the metadata replacement after the version has been recorded.
+cat > "$HOME/restricted/mv" <<'STUB'
+#!/bin/sh
+[ "${1%/*}" = "$FEEDBACK_DIR" ] && [ "$2" = "$FEEDBACK_ENTRY" ] || exit 2
+echo "forced metadata replacement failure" >&2
+exit 1
+STUB
+chmod +x "$HOME/restricted/mv"
+echo retry >> "$HOME/.agents/skills/private/SKILL.md"
+if out="$(FEEDBACK_ENTRY="$entry" private_msl keep private -m retry --fixes "$id" 2>&1)"; then
+  bad "failed feedback replacement must fail keep" "$out"
+else
+  ok "failed feedback replacement fails keep"
+fi
+has "failure reached the metadata replacement" "$out" "forced metadata replacement failure"
+lacks "failed keep does not claim success" "$out" "kept for"
+check "failed replacement leaves the original entry intact" cmp "$HOME/original" "$entry"
+check "failed replacement leaves no staging file" test -z "$(find "$feedback_dir" -type f ! -name "$id.md")"
+check "the version still exists after feedback failure" test "$(version_of private)" = v4
+
 echo "one folder per skill"
 skill "$HOME/.agents/skills/multi" multi
 skill "$HOME/.claude/skills/multi" multi
@@ -497,6 +546,35 @@ msl update pending --abort >/dev/null
 msl discard pending >/dev/null
 msl update pending --no-fetch >/dev/null
 has "a fresh review applies" "$(msl update pending --apply)" "v3: pending now runs upstream 222222222222"
+
+# A failed feedback write leaves the reviewed merge live. Repair only the entry.
+id="$(echo x | msl feedback add pending -t "missing summary" | awk 'NR == 1 { print $1 }')"
+feedback_dir="$HOME/.meta-skill-loop/skills/pending/feedback"
+entry="$feedback_dir/$id.md"
+skill "$HOME/.agents/skills/pending" pending "Line one.
+
+Line two, upstream.
+Summary."
+lock pending 333333333333
+msl update pending --no-fetch >/dev/null
+if out="$(FEEDBACK_ENTRY="$entry" private_msl update pending --apply --fixes "$id" 2>&1)"; then
+  bad "failed feedback replacement must fail apply" "$out"
+else
+  ok "failed feedback replacement fails apply"
+fi
+has "apply reached the metadata replacement" "$out" "forced metadata replacement failure"
+has "apply identifies the failed write and recovery checks" "$out" "could not update status in $entry. Check history and feedback before retrying."
+lacks "failed apply does not claim success" "$out" "now runs upstream"
+check "the merged version is live" test "$(version_of pending)" = v4
+check "the live merge is clean" test "$(state_of pending)" = clean
+has "history records the new upstream" "$(msl history pending)" "took upstream 333333333333"
+out="$(msl feedback list pending --all)"
+check "feedback stays open after failed apply" grep -qx 'status: open' <<<"$out"
+lacks "feedback has no fixing version yet" "$out" "fixed_in:"
+check "repair succeeds without reapplying the merge" msl feedback mark "$id" applied --fixed-in v4
+check "repaired feedback is applied" grep -q '^status: applied$' "$entry"
+check "repaired feedback links to v4" grep -q '^fixed_in: v4$' "$entry"
+check "repair creates no new version" test "$(version_of pending)" = v4
 
 # A version is never claimed if git can't record it.
 msl git tooling config commit.gpgsign true && msl git tooling config gpg.program false

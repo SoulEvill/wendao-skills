@@ -107,13 +107,15 @@ field() { awk -v k="$2" 'index($0, k ": ") == 1 { print substr($0, length(k) + 3
 # Set `key: value` in a feedback file's frontmatter (added if absent), or delete it (no value).
 set_field() { # file key [value]
   local tmp
-  tmp="$(mktemp)"
-  awk -v k="$2" -v v="${3:-}" -v del="$([ $# -ge 3 ] || echo 1)" '
+  tmp="$(mktemp "${1%/*}/.entry.XXXXXX")" || die "could not stage feedback for $1. Check history before retrying."
+  if ! awk -v k="$2" -v v="${3:-}" -v del="$([ $# -ge 3 ] || echo 1)" '
     NR == 1 && $0 == "---" { infm = 1; print; next }
     infm && $0 == "---" { if (!done && !del) print k ": " v; infm = 0; print; next }
     infm && index($0, k ": ") == 1 { if (!del) print k ": " v; done = 1; next }
-    { print }' "$1" > "$tmp"
-  mv "$tmp" "$1"
+    { print }' "$1" > "$tmp" || ! mv "$tmp" "$1"; then
+    rm -f "$tmp"
+    die "could not update $2 in $1. Check history and feedback before retrying."
+  fi
 }
 
 # ---------------------------------------------------------------- workspace ---

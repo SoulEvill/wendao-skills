@@ -46,6 +46,7 @@ class WorkspaceTests(unittest.TestCase):
         self.raw = (self.tool / "assets/workspace.json").read_bytes()
         self.cases = self.tool / "assets/routes.json"
         self.map = home / "workspace.json"
+        self.named = home / "workspace.service.json"
         self.app = home / "service"
         self.notes = home / "knowledge"
         for repo in (self.app, self.notes):
@@ -92,6 +93,123 @@ class WorkspaceTests(unittest.TestCase):
         subprocess.run([sys.executable, "-IBS", CATALOG / "scripts/build_workspace_contract.py",
                         "--check"], check=True, cwd=self.home, env=self.env)
 
+    def test_shared_parent_keeps_same_task_and_session_separate(self):
+        other = self.home / "worker"
+        notes = self.home / "worker-notes"
+        for repo in (other, notes):
+            repo.mkdir()
+            git(repo, "init", "-qb", "main")
+        put(other, "README.md", "worker")
+        commit(other, "worker")
+        put(notes, TERMS, "Worker terms")
+        put(notes, "work/tickets/assignment.md", "PRIVATE_WORKER")
+        worker_rev = commit(notes, "worker notes")
+        cfg = json.loads(self.raw)
+        cfg.update(project="example/jobs", checkout="worker")
+        cfg["source"]["git"] = notes.name
+        self.named.write_bytes(self.raw)
+        (self.home / "workspace.worker.json").write_text(json.dumps(cfg))
+        for app, project, rev, plan in (
+            (self.app, "example/service", self.rev, "PRIVATE_WRITER"),
+            (other, "example/jobs", worker_rev, "PRIVATE_WORKER"),
+        ):
+            linked = self.home / (app.name + "-trees") / "feature"
+            git(app, "worktree", "add", "-q", "--detach", str(linked))
+            pin = self.call("--start", "release", "--task", "assignment", cwd=app, reader=True)
+            self.assertEqual(pin["revision"], rev)
+            for repo in (app, linked):
+                with self.subTest(repo=repo):
+                    check = self.call("check", "--project", project, cwd=repo)
+                    self.assertEqual(check["workspace_sha256"], pin["workspace_sha256"])
+                    args = ("--session", "release", "--json")
+                    shared = self.call(*args, cwd=repo, reader=True)
+                    self.assertEqual((shared["project"], shared["revision"]), (project, rev))
+                    self.assertNotIn("PRIVATE_", str(shared))
+                    writer = self.call(*args, "--resume", cwd=repo, reader=True)
+                    self.assertEqual(writer["documents"][-1]["text"], plan)
+
+    def test_named_route_preserves_historical_default_pin(self):
+        (self.home / "workspace.service-copy.json").write_bytes(self.raw + b" ")
+        self.call("--preview", reader=True, fail=True)
+        self.call("check", *self.project, fail=True)
+        self.init()
+        self.read("--start", "old", "--task", "assignment")
+        receipt = self.home / ".local/sessions/workspace.json/old.json"
+        before = receipt.read_bytes()
+        put(self.notes, TERMS, "New terms")
+        latest = commit(self.notes, "advance")
+        self.named.write_bytes(self.raw)  # Even identical bytes have a distinct receipt directory.
+        self.assertIn(b"Unknown session", self.call("--session", "old", reader=True, fail=True))
+        self.assertEqual(self.read("--start", "old")["revision"], latest)
+        old = self.read("--workspace", self.map, "--session", "old", "--resume")
+        self.assertEqual(old["revision"], self.rev)
+        self.assertIn("PRIVATE_WRITER", str(old))
+        self.named.unlink()
+        self.assertEqual(self.read("--session", "old")["revision"], self.rev)
+        self.assertEqual(receipt.read_bytes(), before)
+
+    def test_named_route_overrides_and_digest_guards(self):
+        self.init()
+        raw = self.raw + b"\n"
+        self.named.write_bytes(raw)
+        digest = hashlib.sha256(raw).hexdigest()
+        for reader, args in ((True, ("--preview", "--json")), (False, ("check", *self.project))):
+            with self.subTest(reader=reader):
+                self.assertEqual(self.call(*args, reader=reader)["workspace_sha256"], digest)
+                for flag, env in ((self.sha, None), (None, self.sha),
+                                  (self.sha, digest), (digest, self.sha)):
+                    if env:
+                        self.env["CONTEXT_EXPECT_MAP"] = env
+                    extra = ("--expect-map", flag) if flag else ()
+                    error = self.call(*args, *extra, reader=reader, fail=True)
+                    self.assertIn(b"fingerprint", error)
+                    self.env.pop("CONTEXT_EXPECT_MAP", None)
+                self.env["CONTEXT_WORKSPACE"] = str(self.map)
+                self.assertEqual(self.call(*args, reader=reader)["workspace_sha256"], self.sha)
+                explicit = self.call(*args, "--workspace", self.named, reader=reader)
+                self.assertEqual(explicit["workspace_sha256"], digest)
+                del self.env["CONTEXT_WORKSPACE"]
+
+    def test_invalid_named_entry_never_uses_valid_default(self):
+        self.init()
+        self.read("--preview")
+        alternate = self.home / "alternate.json"
+        alternate.write_bytes(self.raw)
+
+        def rejected(kind):
+            with self.subTest(kind=kind):
+                self.call("--preview", reader=True, fail=True)
+                self.call("check", *self.project, fail=True)
+
+        self.named.mkdir()
+        rejected("directory")
+        self.named.rmdir()
+        for target in (self.map, "missing"):
+            self.named.symlink_to(target)
+            rejected(f"symlink to {target}")
+            self.named.unlink()
+        os.link(alternate, self.named)
+        rejected("hardlink")
+        self.named.unlink()
+        self.named.write_bytes(b"{")
+        rejected("malformed")
+        self.named.write_bytes(self.raw.replace(b'"service"', b'"knowledge"'))
+        rejected("wrong checkout")
+        self.named.write_bytes(self.raw)
+        self.named.chmod(0)
+        if not os.access(self.named, os.R_OK):  # Privileged users can still read mode 000.
+            rejected("unreadable")
+
+    def test_named_preview_needs_no_knowledge_source(self):
+        self.init()
+        self.named.write_bytes(self.raw.replace(b'"knowledge"', b'"absent"'))
+        preview = self.call("--preview", "--json", "--changed", APP, reader=True)
+        digest = hashlib.sha256(self.named.read_bytes()).hexdigest()
+        self.assertEqual(preview["workspace_sha256"], digest)
+        self.assertEqual([doc["path"] for doc in preview["documents"]], [TERMS, BOUND])
+        self.assertTrue(all("text" not in doc for doc in preview["documents"]))
+        self.call("--check", reader=True, fail=True)
+
     def test_host_pin_checked_before_knowledge_checkout(self):
         self.init()
         self.map.write_bytes(self.raw.replace(b'"knowledge"', b'"missing"'))
@@ -136,6 +254,26 @@ class WorkspaceTests(unittest.TestCase):
         good = self.read("--changed", second, "--changed", APP)
         self.assertEqual(self.check(packet=good)["changed"], [APP, second])
         self.check(packet=dict(good, changed=[APP]), fail=True)
+
+    def test_same_path_reuses_guidance_but_verifies_each_head(self):
+        self.init()
+        first = self.head
+        packet = self.read("--changed", APP)
+        put(self.app, APP, "clock = 2")
+        second = commit(self.app, "adjust clock")
+        self.assertNotEqual(first, second)
+        self.assertEqual(self.read("--changed", APP), packet)
+
+        # Verify the older comparison while the checkout is already at the newer head.
+        for head in (first, second):
+            with self.subTest(head=head):
+                self.head = head
+                proof = self.check("--emit", packet=packet)
+                self.assertTrue(proof["verified"])
+                self.assertEqual((proof["base"], proof["head"]), (self.base, head))
+                self.assertEqual(proof["changed"], [APP])
+                self.assertEqual(proof["knowledge"], self.rev)
+                self.assertEqual(proof["evidence"], packet)
 
     def test_external_session_state_survives_read_only_layout(self):
         self.init()
@@ -269,12 +407,13 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(len(self.read("--changed", APP)["documents"]), 2)
 
     def test_review_matches_pin_after_latest_moves(self):
-        self.init()
+        self.named.write_bytes(self.raw)
         self.read("--start", "ticket", "--task", "assignment")
         put(self.notes, BOUND, "changed policy")
         commit(self.notes, "new policy")
         reader = self.read("--session", "ticket", "--changed", APP)
         self.assertEqual(reader["revision"], self.rev)
+        self.assertEqual(reader["session"], "ticket")
         proof = self.check("--session", "ticket", packet=reader)
         self.assertEqual(proof["documents"], [TERMS, BOUND])
         self.assertNotIn("Clock rules", str(proof))
@@ -283,7 +422,64 @@ class WorkspaceTests(unittest.TestCase):
         self.assertNotIn("PRIVATE_", str(emitted))
         self.assertNotIn("UNRELATED_UI", str(emitted))
         self.check("--session", "other", packet=reader, fail=True)
+        del reader["session"]
+        self.check("--session", "ticket", "--emit", packet=reader, fail=True)
         self.check(packet=self.read("--changed", APP), fail=True)
+
+    def test_from_git_example_uses_isolated_python(self):
+        guide = (self.tool / "references/review.md").read_text(encoding="utf-8")
+        self.assertIn("python3 -IB scripts/workspace.py review --from-git", guide)
+
+    def test_from_git_matches_frozen_reader_without_writer_notes(self):
+        self.init()
+        second = "evaluation/simulator/time zone.py"
+        put(self.app, second, "pass")
+        self.head = commit(self.app, "second routed file")
+        put(self.notes, BOUND, "PRIVATE_NEWER")
+        commit(self.notes, "move knowledge head")
+        packet = self.read("--revision", self.rev, "--changed", second, "--changed", APP)
+        proof = self.check(packet=packet)
+        self.assertEqual(proof["changed"], [APP, second])
+        self.assertNotIn("evidence", proof)
+        self.assertEqual(self.check("--from-git"), proof)
+        writer = self.read("--changed", APP, "--task", "assignment")
+        emitted = self.check("--from-git", "--emit", packet=writer)
+        self.assertEqual(emitted, dict(proof, evidence=packet))
+        self.assertNotIn("PRIVATE_", str(emitted))
+        self.assertNotIn("UNRELATED_UI", str(emitted))
+
+    def test_from_git_requires_local_source_and_no_session(self):
+        self.init()
+        for args in (("--paths-only",), ("--session", "ticket"), ("--session", "")):
+            self.check("--from-git", *args, fail=True)
+        self.assertIn(b"fingerprint", self.check("--from-git", "--expect-map", "0"*64, fail=True))
+        cfg = json.loads(self.raw)
+        cfg["source"] = {"github": "example/knowledge", "ref": "main"}
+        self.map.write_text(json.dumps(cfg))
+        self.sha = hashlib.sha256(self.map.read_bytes()).hexdigest()
+        self.assertIn(b"local Git", self.check("--from-git", "--emit", fail=True))
+
+    def test_from_git_checks_committed_blob_type_text_and_total_bytes(self):
+        self.init()
+        path = self.notes / BOUND
+        path.unlink()
+        path.symlink_to("../../work/tickets/assignment.md")
+        self.rev = commit(self.notes, "link to a private note")
+        self.check("--from-git", "--emit", fail=True)
+        path.unlink()
+        for data in (b"bad\0text", b"\xff"):
+            path.write_bytes(data)
+            self.rev = commit(self.notes, "invalid document")
+            self.check("--from-git", "--emit", fail=True)
+        remaining = 32768 - len("Terms")
+        path.write_bytes(b"PRIVATE_BODY".ljust(remaining + 1, b"x"))
+        self.rev = commit(self.notes, "one byte over the shared budget")
+        error = self.check("--from-git", "--emit", fail=True)
+        self.assertIn(b"32 KiB", error)
+        self.assertIn(b"Narrow", error)
+        path.write_bytes(b"x" * remaining)
+        self.rev = commit(self.notes, "exactly at budget")
+        self.assertTrue(self.check("--from-git")["verified"])
 
     def test_review_rejects_wrong_role_forged_body_and_extra_keys(self):
         self.init()
@@ -308,6 +504,7 @@ class WorkspaceTests(unittest.TestCase):
         put(self.app, "unknown.py", "new file")
         self.head = commit(self.app, "unrouted change")
         self.assertIn(b"unknown.py", self.check("--paths-only", fail=True))
+        self.assertIn(b"unknown.py", self.check("--from-git", "--emit", fail=True))
 
     def test_relative_diff_configuration_cannot_hide_paths(self):
         self.init()

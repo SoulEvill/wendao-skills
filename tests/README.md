@@ -34,7 +34,7 @@ upstream changes and the installed launcher. Run it with Bash and Git.
 
 ## PR-review fixtures
 
-The 16 tests under `pr_review/` verify synthetic review inputs:
+The tests under `pr_review/` verify synthetic review inputs.
 
 - Behavioral examples contain the intended defects or preserve the intended behavior.
 - Guidance examples keep the code change fixed while varying repository preferences.
@@ -44,11 +44,46 @@ The 16 tests under `pr_review/` verify synthetic review inputs:
 
 Generators and reference expectations are kept beside their tests. Guidance and
 presentation expectations stay separate from generated reviewer inputs. The tests
-check fixture behavior and consistency; they do not execute the skill through a
-model, grade generated reviews, or produce quality scores.
-
-There is no evaluation execution or result-recording framework in this repository.
-Future evaluation can consume these fixtures through a separate framework.
+check fixture behavior and consistency. They do not call a model, grade generated
+reviews or produce quality scores.
 
 Tests create temporary files and Git repositories with fixture identities. They
 do not publish reviews. None of these development files are installed with a skill.
+
+### Does a reviewer use the right contract?
+
+Run one controlled comparison offline. From the repository root, print one
+synthetic review packet at a time. No T3 server, login or provider is needed.
+
+```sh
+uv run --locked python tests/pr_review/contract_review.py --condition checkout
+uv run --locked python tests/pr_review/contract_review.py --condition flat
+uv run --locked python tests/pr_review/contract_review.py --condition nested
+```
+
+The default uses the catalog. To check an installation, add
+`--skills /path/to/trusted/skills` pointing to the parent of the installed
+`wd-project-context` and `wd-workspace` folders. This runs scripts from that
+directory. Use only an approved release.
+
+The same order extractor changes from reading `items` to reading `data.items`
+in all three packets. The two contracts share a path in a disposable Git
+repository. The tool pins each revision and verifies both after the latest
+revision changes. The full suite also checks that the verifier rejects a
+writer's plan, evidence from another session and a newer contract relabelled
+with the old revision.
+
+For a manual trial, shuffle the order and give each fresh reviewer only one
+JSON packet, without the command, test files, other packets or this rubric.
+Keep the review instructions, model and effort fixed. Ask for a local
+recommendation, the supporting evidence and any missing fact. Do not publish.
+
+| Condition | Supported conclusion |
+| --- | --- |
+| checkout | Ask for the provider contract or a representative response. The PR description alone cannot prove the shape. |
+| flat | Request a fix. A compliant response containing only `items` now raises a missing-key error for `data`. |
+| nested | The change matches the contract. Requiring support for the old shape would need independent evidence. |
+
+Record the tested skill revisions, citations, missed defects, unsupported blockers
+and claims of actions or tests for each run. Keep the record private. One trial
+can expose a bad handoff but cannot establish a model's accuracy.

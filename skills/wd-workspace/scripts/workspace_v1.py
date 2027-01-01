@@ -199,9 +199,18 @@ def _binding(checkout, workspace=None, expect_map=None):
                 or not registered.parent.samefile(current)):
             raise ValueError("Stale Git worktree registration")
     explicit = workspace if workspace is not None else os.environ.get("CONTEXT_WORKSPACE")
-    path = Path(explicit) if explicit is not None else main.parent / "workspace.json"
+    if explicit is not None:
+        path = Path(explicit)
+    else:
+        path = main.parent / f"workspace.{main.name}.json"
+        try:
+            # lstat sees dangling links so only an absent entry selects the default.
+            if path.lstat().st_nlink != 1:
+                raise ValueError("Expected a regular named map without hard links")
+        except FileNotFoundError:
+            path = main.parent / "workspace.json"
     if path.is_symlink() or not path.is_file():
-        raise ValueError("Missing trusted workspace.json outside the product checkout")
+        raise ValueError("Missing or invalid trusted workspace map outside the product checkout")
     path = path.resolve(strict=True)
     if main in path.parents or current in path.parents:
         raise ValueError("Keep the workspace map outside product checkouts")

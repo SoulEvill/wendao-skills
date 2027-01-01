@@ -1,0 +1,126 @@
+import json
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[2] / "skills" / "wd-portfolio"))
+import dashboard, views
+
+
+def item(k,state="Ready"):
+    return dict(id=k, state=state, held=False, reason="", parent="", owner="Owner", project="Feature",
+                next="Check context", outcome="Improve behavior", threads=[], tags=[], refs=[], evidence=[],
+                initiative="Synthetic", revision=1)
+
+
+class TestViews(unittest.TestCase):
+    def setUp(self):
+        self.spec={"tracks":[{"name":"Plan","goal":"Check","phases":[
+            {"name":"Build","items":["T-1","T-2"]},
+            {"name":"Consider","items":[],"note":"Only with approval"}]}],
+            "after":{"T-2":["T-1"]}}
+        self.items=[item("T-1","Decision"),item("T-2","Parked")]
+
+    def test_planning_does_not_start_work(self):
+        first, second=self.items
+        tracks,gaps=views.plan(self.items,self.spec)
+        self.assertFalse(gaps)
+        phases=tracks[0]["phases"]
+        self.assertTrue(phases[1]["proposed"])
+        self.assertEqual(phases[0]["tasks"][1]["blockers"],["T-1"])
+        first["state"]="Done"
+        self.assertFalse(views.plan(self.items,self.spec)[0][0]["phases"][0]["tasks"][1]["blockers"])
+        self.assertEqual(second["state"],"Parked")
+        first["held"]=True
+        self.assertTrue(views.plan(self.items,self.spec)[0][0]["phases"][0]["tasks"][1]["blockers"])
+
+    def test_new_or_missing_work_is_visible(self):
+        tracks,gaps=views.plan([self.items[0],item("T-3")],self.spec)
+        self.assertTrue(gaps)
+        self.assertEqual(tracks[-1]["phases"][0]["tasks"][0]["id"],"T-3")
+
+    def test_invalid_graph(self):
+        self.spec["after"]["T-1"]=["T-2"]
+        with self.assertRaises(ValueError):
+            views.plan(self.items,self.spec)
+
+    @patch.object(views,"checkout",return_value={"branch":"test","head":"123"})
+    def test_settling_last_thread_never_closes_decision(self, _):
+        t=dict(id="mcp:1",link="https://example.org/thread",project="Repo",settled=True,
+               status="completed",waitingForInput=False)
+        self.items[0]["threads"]=[t]
+        data=dict(items=self.items,projects=[dict(name="Repo",total=1,open=0,settled=1,
+                  active=0,failed=0,needsOwner=0)],failures=[],generatedAt="2026-12-31T18:00:00Z")
+        self.spec["tracks"][0]["goal"]="<script>evil()</script>"
+        view=views.enrich(data,self.spec,{"Repo":"trusted"},{"mcp:1":t})
+        self.assertEqual(view["projects"][0]["outcomes"],{"T-1":"Linked thread"})
+        page=dashboard.render(view)
+        self.assertNotIn("<script>evil()",page)
+        self.assertIn('data-settled="1"',page)
+        self.assertIn('data-state="Decision"',page)
+        self.assertIn("Depends on T-1",page)
+        self.assertEqual(view["items"][0]["state"],"Decision")
+
+    def test_unavailable_repo_preserves_tasks(self):
+        data=dict(items=self.items,projects=[],failures=["Missing"])
+        view=views.enrich(data,self.spec,{"Feature":"/does-not-exist"}, {})
+        self.assertTrue(view["projects"][0]["unavailable"])
+        self.assertIn("T-2",view["projects"][0]["outcomes"])
+        self.assertIn("Metadata",dashboard.panels.repositories(view,lambda _: ""))
+
+    def test_held_ready_item_never_appears_available_in_repo_report(self):
+        record = item("P-1")
+        record.update(held=True, reason="Verify the plan")
+        data = dict(items=[record], projects=[dict(name="Feature", unavailable=True,
+                    outcomes={"P-1":"Primary"})], failures=[], generatedAt="2026-12-31T18:00:00Z")
+        report = views.repositories(data)
+        self.assertIn("P-1 · Held", report)
+        self.assertNotIn("P-1 · Ready", report)
+        self.assertIn("Verify the plan", report)
+        self.assertEqual(record["state"], "Ready")
+
+
+class LocationTests(unittest.TestCase):
+    def setUp(self):
+        self.targets = [
+            dict(scope="Local settings", repo="No repository", component="Provider",
+                 path="Settings / Provider", skill=""),
+            dict(scope="Local Git", repo="Runbooks", component="Setup",
+                 path="docs/setup.md", skill=""),
+        ]
+        self.spec = dict(categories={"T": "Tooling"}, locations={"T-1": self.targets})
+
+    def test_lookup_keeps_multiple_targets_and_does_not_infer_from_project(self):
+        rows = [item("T-1", "Done"), item("T-2")]
+        gaps = views.annotate(rows, self.spec)
+        self.assertEqual(rows[0]["locations"], self.targets)
+        self.assertEqual(rows[0]["category"], "Tooling")
+        self.assertEqual(rows[0]["state"], "Done")
+        self.assertTrue(any("T-2" in gap for gap in gaps))
+        self.assertEqual(rows[1]["locations"], [])
+        self.assertEqual(views.annotate([item("T-3")], {}), [])
+
+    def test_exact_skill_in_both_reports(self):
+        skill = dict(scope="Local branch", repo="Toolkit", component="Review",
+                     path="skills/sample", skill="sample")
+        self.spec["locations"]["T-1"] = [skill]
+        self.spec["tracks"] = [dict(name="one", goal="", phases=[dict(name="A", items=["T-1"])])]
+        data = dict(items=[item("T-1")], projects=[], failures=[], generatedAt="sample")
+        views.enrich(data, self.spec, {}, {})
+        data["projects"] = [dict(name="Toolkit", unavailable=True, outcomes={"T-1": "Related"})]
+        for report in (views.report(data), views.repositories(data)):
+            for field in ("Tooling", "Local branch", "Toolkit", "Review", "skills/sample", "sample"):
+                self.assertIn(field, report)
+
+    def test_unsafe_or_ambiguous_metadata_rejected(self):
+        for override in (dict(state="Done"), dict(component=""), dict(path="line\nbreak"),
+                         dict(repo=None), dict(skill=["unknown"])):
+            with self.subTest(override=override):
+                items = [item("T-1"), item("T-2")]
+                gaps = views.annotate(items, {"locations":{"T-1":[dict(self.targets[0], **override)],
+                                                           "T-2": self.targets}})
+                self.assertEqual(len(gaps), 1)
+                self.assertEqual(items[0]["locations"], [])
+                self.assertEqual(items[1]["locations"], self.targets)
+                self.assertEqual(list(views.target_lines(item("T-2"))), [])

@@ -37,6 +37,12 @@ creation and hard links. Feedback IDs have small, empty reservation files in
 with the workspace. If a lock times out, confirm all writers have stopped
 before an operator investigates. Do not share a live workspace across hosts.
 
+If a feedback update fails during `keep`, `update --apply` or undo, the version
+may already exist. Check `msl history <name>` and `msl feedback list <name> --all`.
+After resolving the write error, repair each affected entry with
+`msl feedback mark <fb-id> applied --fixed-in vN` for a confirmed fix or
+`msl feedback mark <fb-id> open` for a confirmed undo.
+
 ## Moving from the standalone skill
 
 This package carries the [standalone implementation](https://github.com/SoulEvill/meta-skill-loop/tree/1b5f7869130e387b1cc0f400e44e57b454be02f8)

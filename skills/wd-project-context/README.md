@@ -51,8 +51,11 @@ referenced files before reading. Omit the task mapping if no plan is needed.
 }
 ```
 
-Linked worktrees resolve the main checkout. For other layouts set
-`CONTEXT_WORKSPACE` to a trusted external map for that project. Resolve local
+When products share a trusted parent, use `workspace.store.json` for `store/`.
+Linked worktrees use the primary checkout's directory name. The reader uses
+`workspace.json` only if the named entry is absent. A broken link or invalid
+map stops the read. An explicit `--workspace` takes priority over
+`CONTEXT_WORKSPACE`, and either overrides automatic selection. Resolve local
 paths relative to the map. Keep credentials and private content out of the skill.
 Use separate identities and repositories for different audiences. Selection
 controls what goes into the brief. Filesystem and repository permissions
@@ -71,9 +74,11 @@ rules. Unmap a closed assignment and start a new session after a map change.
 2. In a fresh thread ask “Review the change to checkout/cart.py using checkout-17 shared guidance.” Supply the actual diff or commit separately.
 3. Check that both cite the same knowledge revision and only the first includes the plan.
 
-The host stores a small receipt in `.local/sessions/` beside the map. It pins
-the map fingerprint and knowledge commit. A map change stops a replay. A
-session does not copy a conversation or freeze the application code.
+By default the host stores a small receipt in `.local/sessions/` beside the map.
+It pins the map fingerprint and knowledge commit. Start a new session when
+switching maps. To replay an old pin, select the unchanged original map by
+its original path with the same session storage. Never rewrite receipts.
+A session does not copy a conversation or freeze the application code.
 
 For a diagnostic from the product checkout, set `SKILL` to the installed skill
 directory and run the following commands. The agent normally handles these.

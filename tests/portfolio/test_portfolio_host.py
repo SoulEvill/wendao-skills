@@ -1,0 +1,112 @@
+import datetime as dt
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import subprocess
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[2] / "skills" / "wd-portfolio"))
+import wd, observe, install
+
+
+class Host(unittest.TestCase):
+    def setUp(self):
+        t=tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.path=Path(t.name).resolve()
+
+    def test_private_view_fails_closed(self):
+        f=self.path/"wd-portfolio-view.json"
+        cfg=dict(view=str(f))
+        def save(stamp):
+            f.write_text(json.dumps(dict(version=1,generatedAt=stamp,items=[{"id":"DEMO-1"}])))
+        save(wd.now())
+        f.chmod(0o644)
+        with self.assertRaises(ValueError):
+            wd.private_view(cfg)
+        f.chmod(0o600)
+        self.assertEqual(wd.private_view(cfg)["items"][0]["id"],"DEMO-1")
+        save((dt.datetime.now(dt.timezone.utc)-dt.timedelta(hours=8)).isoformat())
+        with self.assertRaises(ValueError):
+            wd.private_view(cfg)
+
+    def test_managed_workflow_target(self):
+        link=self.path/"alias"
+        link.symlink_to(self.path,target_is_directory=True)
+        with self.assertRaises(ValueError):
+            install.write_once(link/"workflows/new.ts","unsafe")
+        install.write_once(self.path/"workflows/new.ts","ok")
+        install.write_once(self.path/"workflows/new.ts","ok")
+        with self.assertRaises(ValueError):
+            install.write_once(self.path/"workflows/new.ts","conflict")
+
+    def test_scoped_and_payload_free(self):
+        reply=dict(threadId="workflow:1",projectId="p",pendingRequestCount=1,
+                   link="https://example.org/thread",status="waiting",settled=False)
+        answer=subprocess.CompletedProcess([],0,json.dumps(dict(thread=reply,messages=[])))
+        with patch.object(observe.subprocess,"run",return_value=answer) as request:
+            ids=["workflow:1"]
+            self.assertEqual(observe.delegated("t3",ids,{"Other":"q"}),{})
+            self.assertTrue(observe.delegated("t3",ids,{"A":"p"})[ids[0]]["waitingForInput"])
+            self.assertEqual(request.call_args.args[0][-3:],["--messages","0","--json"])
+
+    def test_identical_retry_vs_intentional_new_attempt(self):
+        run=dict(runId="1",status="completed",result=dict(ok=True))
+        with patch.object(wd,"call",return_value=dict(run=run)) as call:
+            for attempt in ["","", "confirmed-rejection-2"]:
+                wd.start({"allowCliPayloads":True},"wd-portfolio",dict(command={"op":"close"}),attempt)
+            a,b,c=[x.args[-1] for x in call.call_args_list]
+            self.assertEqual(a,b)
+            self.assertNotEqual(b,c)
+
+    def test_worker_cannot_run_coordinator_commands(self):
+        profile=self.path/"profile"
+        profile.write_text(json.dumps(dict(coordinator="A", home=str(self.path))))
+        profile.chmod(0o600)
+        with patch.dict(wd.os.environ,{},clear=True), patch.object(wd,"scope",return_value="B"), patch.object(wd,"call") as call:
+            for action in ("status","view","snapshot","get","apply","assign","pulse","html","receipt"):
+                with patch.object(sys,"argv",["wd.py","--profile",str(profile),action]):
+                    with self.assertRaisesRegex(ValueError,"coordinator"):
+                        wd.main()
+            call.assert_not_called()
+
+    def test_location_lookup_from_offline_and_live_views(self):
+        import contextlib
+        import io
+        profile = self.path/"profile"
+        view = self.path/"wd-portfolio-view.json"
+        record = dict(id="TEAM-1", revision=1)
+        profile.write_text(json.dumps(dict(coordinator="A", view=str(view))))
+        profile.chmod(0o600)
+        view.write_text(json.dumps(dict(version=1, generatedAt=wd.now(), items=[record])))
+        view.chmod(0o600)
+        place = dict(repo="Docs", component="Guide", scope="Local Git", skill="", path="guide.md")
+        (self.path/"wd-roadmap.json").write_text(json.dumps(
+            dict(version=1, locations={"TEAM-1":[place]}, categories={"TEAM":"Tools"})))
+        facts = {"TEAM-1":[{"summary":"live proof only"}]}
+        with patch.object(wd, "select_home"), patch.object(wd, "scope",return_value="A"), \
+             patch.object(wd,"records",return_value=({"TEAM-1":record},facts)) as records:
+            def read(*args):
+                result = io.StringIO()
+                with patch.object(sys, "argv", ["wd.py","--profile",str(profile),*args]), \
+                        contextlib.redirect_stdout(result):
+                    wd.main()
+                return json.loads(result.getvalue())
+            offline = read("view")["items"][0]
+            records.assert_not_called()
+            live = read("get","TEAM-1")
+            for row in (live, offline):
+                self.assertEqual(row["locations"],[place])
+                self.assertEqual(row["category"],"Tools")
+            self.assertNotIn("evidence", offline)
+            self.assertEqual(live["evidence"],facts["TEAM-1"])
+
+            # Optional routing metadata must never block an authoritative re-read.
+            for broken in ("[]", "{", '{"version":1,"locations":{"TEAM-1":[{}]}}'):
+                (self.path/"wd-roadmap.json").write_text(broken)
+                live = read("get","TEAM-1")
+                self.assertTrue(live["locationWarnings"])
+                self.assertEqual(live["evidence"],facts["TEAM-1"])
+                self.assertTrue(read("view")["failures"])

@@ -66,7 +66,7 @@ def discover_skills(skills_root):
     return sorted(directories)
 
 
-def check_links(document, boundary):
+def check_links(document, boundary, *, linked_files=None):
     """Check real Markdown links and images, excluding literal code examples."""
     errors = []
     for block in MARKDOWN.parse(document.read_text()):
@@ -86,6 +86,8 @@ def check_links(document, boundary):
                 errors.append(f"{label(document)}: link escapes package: {raw}")
             elif not path.exists():
                 errors.append(f"{label(document)}: missing linked file: {raw}")
+            elif linked_files is not None and token.type == "link_open":
+                linked_files.add(path)
     return errors
 
 
@@ -161,8 +163,16 @@ def validate_package(root):
     errors = []
     for directory in directories:
         errors.extend(check_skill(directory))
-    documents = [root / "README.md", root / "CONTRIBUTING.md", root / "AGENTS.md",
-                 root / "tests" / "README.md", *sorted((root / "docs").glob("*.md"))]
+    catalog = root / "README.md"
+    if catalog.is_file():
+        linked = set()
+        errors.extend(check_links(catalog, root, linked_files=linked))
+        for directory in directories:
+            readme = directory / "README.md"
+            if readme.resolve() not in linked:
+                errors.append(f"{label(catalog)}: missing catalog link to {readme.relative_to(root).as_posix()}")
+    documents = [root / "CONTRIBUTING.md", root / "AGENTS.md",
+                 root / "tests" / "README.md", *sorted((root / "docs").rglob("*.md"))]
     for document in documents:
         if document.is_file():
             errors.extend(check_links(document, root))

@@ -12,39 +12,48 @@ for the acceptance test.
 This is the home for new work on these skills. Each folder can be installed
 on its own. To propose a fix, see [Contributing](CONTRIBUTING.md).
 
+For the optional T3 dashboard, see the [coordinator handoff](docs/coordination.md).
+Keep a separate profile and store in each environment.
+
+For separate personal and team knowledge, see [sharing guidance](docs/context-sharing.md).
+
 ## Install
 
 Requires Node.js/npm and Git. Installing from a private repository also requires
 repository access and Git authentication.
 
-Browse the collection:
+Browse this release from the root of a clean checkout at the reviewed commit.
+The default GitHub branch can contain a different set of skills.
 
 ```sh
-npx skills@latest add SoulEvill/wendao-skills --list
+npx skills@1.13.1 add "$PWD" --list
 ```
 
-To install the full collection for your personal agents, run the following once
-on the machine that runs them. For a subset, keep only the skill names you want.
+Check the list against the [catalog](#skills) below. To install all five in the
+current user profile, run this from the same checkout. For a subset, replace
+`'*'` with the approved skill names separated by spaces.
 
 ```sh
-npx skills@latest add SoulEvill/wendao-skills \
-  --skill wd-workspace wd-project-context wd-pr-review wd-meta-skill-loop \
-  --agent cursor claude-code codex -g
+npx skills@1.13.1 add "$PWD" --skill '*' --agent cursor claude-code codex -g
 ```
 
-The skills are independent. A shared installation distributes the tools.
-Keep workspace maps, notes, feedback and credentials in their own environment.
+The installation supplies skill files only. The [portfolio package](skills/wd-portfolio/README.md)
+includes one TypeScript definition for three T3 workflows. Installing the skill
+does not activate them, schedule jobs or copy any work records. Review the
+server configuration separately. Keep maps, notes, feedback and credentials
+in their own environment.
 
-For Cursor, available across your projects:
+To install just the review skill for Cursor across projects, use the
+same approved checkout.
 
 ```sh
-npx skills@latest add SoulEvill/wendao-skills --skill wd-pr-review --agent cursor -g
+npx skills@1.13.1 add "$PWD" --skill wd-pr-review --agent cursor -g
 ```
 
-For Cursor, Claude Code, and Codex together:
+For Cursor, Claude Code and Codex together, include all three clients.
 
 ```sh
-npx skills@latest add SoulEvill/wendao-skills --skill wd-pr-review \
+npx skills@1.13.1 add "$PWD" --skill wd-pr-review \
   --agent cursor claude-code codex -g
 ```
 
@@ -53,20 +62,20 @@ Omit `-g` to install into the current project. The
 and supports symlinks or copies. Choose the agents you use: `--agent '*'` targets
 every supported agent, including ones you do not have installed.
 
-Update an installed skill:
+For a local source, repeat the installation from the newly reviewed
+checkout. For a skill installed from a remote source, use the update command.
 
 ```sh
-npx skills@latest update wd-pr-review -g
+npx skills@1.13.1 update wd-pr-review -g
 ```
 
 Use `-p` instead of `-g` to update the current project's installation.
 
 Git commits identify catalog versions. To pin or roll back, replace the placeholder
-below with a full commit SHA. Updates preserve the selected ref; a full SHA stays
-fixed while branches and tags can move.
+below with a full commit SHA. A full SHA stays fixed while branches and tags can move.
 
 ```sh
-npx skills@latest add 'https://github.com/SoulEvill/wendao-skills#<full-commit-sha>' \
+npx skills@1.13.1 add 'https://github.com/SoulEvill/wendao-skills#<full-commit-sha>' \
   --skill wd-pr-review --agent cursor -g
 ```
 
@@ -82,6 +91,7 @@ Skill names use `wd-` (Wendao), for example `/wd-pr-review`.
 
 | Skill | What it does |
 | --- | --- |
+| [wd-portfolio](skills/wd-portfolio/README.md) | Optional T3 coordinator for roadmaps, evidence, holds and delivery acknowledgments. |
 | [wd-workspace](skills/wd-workspace/README.md) | Registers a portable map, checks routing and verifies local review evidence. |
 | [wd-project-context](skills/wd-project-context/README.md) | Selects guidance from a registered Git workspace and pins a handoff across threads. |
 | [wd-pr-review](skills/wd-pr-review/README.md) | Reviews PRs across nine axes with Standard or Deep investigation, scoped repository guidance, and a draft before publishing. |
@@ -97,8 +107,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for validation and packaging checks.
 
 ## Validation
 
-The [test suite](tests/README.md) checks installation, context selection, local skill history and synthetic review fixtures. These tests do not call models or measure review quality. The collection
-does not include an evaluation runner or benchmark. See
+The [test suite](tests/README.md) checks installation, context selection, local
+skill history, synthetic review fixtures and portfolio behavior. These tests
+do not call models or measure review quality. See
 [validation status](docs/validation.md) for what was executed.
 
 ## Design and license

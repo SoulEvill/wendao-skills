@@ -1,6 +1,6 @@
 # One release, separate environments
 
-Use the same four skill directories on every host. Pin the Git commit in
+Use one reviewed release for all five skills. Pin the Git commit in
 the deployment record. Mirror the reviewed source through an approved
 channel when direct GitHub access is unavailable. Keep each organization's
 notes, app, workspace map, feedback, identities and provider state in its
@@ -30,11 +30,13 @@ Install only the required directories under `skills/` in a trusted agent
 skill root. With a policy-approved skills CLI, use the reviewed local
 checkout as the source. Omit clients you do not use. Run global installation
 only in the intended user profile. An administrator can provision the same
-directories from a read-only image without npm. Avoid a duplicate legacy
-`project-context` installation.
+directories from a read-only image without npm. Review the [catalog](../README.md#skills)
+against the list below before installing the complete collection. To install
+a subset, replace `'*'` with the approved names separated by spaces.
 
 ```sh
-npx skills@1.13.1 add "$PWD" --skill wd-workspace wd-project-context wd-pr-review wd-meta-skill-loop --agent cursor claude-code codex -g
+npx skills@1.13.1 add "$PWD" --list
+npx skills@1.13.1 add "$PWD" --skill '*' --agent cursor claude-code codex -g
 ```
 
 ## Host contract
@@ -46,6 +48,7 @@ npx skills@1.13.1 add "$PWD" --skill wd-workspace wd-project-context wd-pr-revie
 | Context | Select applicable rules, explain gaps and optionally pin a task. Only an explicit writer request loads a working note. |
 | Reviewer | Use the verified evidence and a frozen diff. Report reproducible findings, uncertain assumptions and missing checks separately. Draft only. |
 | Feedback | Capture a requested procedure correction. Prove a change with a regression case before proposing an update. Keep local feedback private. |
+| Portfolio | Coordinate work across explicitly registered projects on one T3 server. Keep the board, reports and host bindings private. |
 
 Start with [the map](../skills/wd-workspace/assets/workspace.json) and
 [expected routes](../skills/wd-workspace/assets/routes.json). Replace sample
@@ -118,7 +121,10 @@ Use the local pairing URL privately. Verify provider login and actual model
 with a synthetic task in a fresh thread. Start supervised. The execution
 environment owns any auto-mode decision. No personal account, remote relay,
 desktop installer or phone is required by the skills. If T3 is unavailable,
-run the same skills directly in an approved client. Keep one coordinator
+run the four provider-independent skills directly in an approved client.
+The optional [portfolio](coordination.md) needs T3 Workflows for live tracking.
+It ships in the same release, with a separate server deployment and explicit
+approval for writes or scheduling. Keep one coordinator
 thread per outcome, one worktree per writer and a separate reviewer.
 A thread title or group never selects a policy, session or privilege.
 
