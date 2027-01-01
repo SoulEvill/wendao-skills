@@ -41,7 +41,7 @@ class ContractReview:
     """Keep both sessions alive so a stale or substituted contract can be tested."""
 
     def __init__(self, root, skills=SKILLS):
-        self.reader = skills / "wd-project-context/scripts/brief.py"
+        self.reader = skills / "wd-context/scripts/brief.py"
         self.workspace = skills / "wd-workspace/scripts/workspace.py"
         with patch.dict(os.environ, environment(root), clear=True):
             cases = generate(root / "cases")["cases"]
@@ -105,7 +105,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--condition", choices=CONDITIONS, required=True)
     parser.add_argument("--skills", type=Path, default=SKILLS,
-                        help="Trusted directory containing wd-workspace and wd-project-context")
+                        help="Trusted directory containing wd-workspace and wd-context")
     args = parser.parse_args()
     with TemporaryDirectory() as tmp:
         fixture = ContractReview(Path(tmp).resolve(), args.skills.resolve(strict=True))

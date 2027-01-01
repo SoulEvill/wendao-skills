@@ -172,8 +172,7 @@ def validate_package(root):
             if readme.resolve() not in linked:
                 errors.append(f"{label(catalog)}: missing catalog link to {readme.relative_to(root).as_posix()}")
     documents = [root / "CONTRIBUTING.md", root / "AGENTS.md",
-                 root / "tests" / "README.md", *sorted((root / "docs").rglob("*.md")),
-                 *sorted((root / "packs" / "global").rglob("*.md"))]
+                 root / "tests" / "README.md", *sorted((root / "docs").rglob("*.md"))]
     for document in documents:
         if document.is_file():
             errors.extend(check_links(document, root))

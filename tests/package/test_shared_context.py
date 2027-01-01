@@ -9,7 +9,8 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-BRIEF = ROOT / "skills/wd-project-context/scripts/brief.py"
+BRIEF = ROOT / "skills/wd-context/scripts/brief.py"
+GLOBAL = BRIEF.parents[1] / "references/global"
 SUPPORT = "packs/global/support.md"
 POLICY = "packs/policy/support.md"
 FINDINGS = "packs/global/upstream-skills.md"
@@ -25,6 +26,15 @@ def git(directory, *args):
 
 
 class SharedContext(unittest.TestCase):
+    def test_global_guidance_ships_inside_context_only(self):
+        self.assertFalse((ROOT / "packs/global").exists())
+        skill = (BRIEF.parents[1] / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("(references/global/README.md)", skill)
+        index = (GLOBAL / "README.md").read_text(encoding="utf-8")
+        for topic in ("support.md", "upstream-skills.md"):
+            self.assertIn(f"({topic})", index)
+            self.assertTrue((GLOBAL / topic).is_file())
+
     def test_two_clean_clones_and_a_local_rollback(self):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)
@@ -34,13 +44,13 @@ class SharedContext(unittest.TestCase):
                 git(home, "init", "--bare", "-b", "main", "remote.git")
                 git(home, "init", "-b", "main", "author")
                 author = home / "author"
-                files = {SUPPORT: (ROOT / SUPPORT).read_text(encoding="utf-8"),
+                files = {SUPPORT: (GLOBAL / "support.md").read_text(encoding="utf-8"),
                          POLICY: f"{name} private policy. No outbound permission.",
                          "packs/project/readme.md": "ordinary review",
                          "work/note.md": "writer only"}
                 # One receiver adopts the optional notes. Its peer has only support.
                 if name == "west":
-                    files[FINDINGS] = (ROOT / FINDINGS).read_text(encoding="utf-8")
+                    files[FINDINGS] = (GLOBAL / "upstream-skills.md").read_text(encoding="utf-8")
                 for filename, text in files.items():
                     dest = author / filename
                     dest.parent.mkdir(parents=True, exist_ok=True)

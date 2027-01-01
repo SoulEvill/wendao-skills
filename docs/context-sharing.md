@@ -7,7 +7,7 @@ enforce read permissions.
 
 | Audience | Storage | Update |
 | --- | --- | --- |
-| Anyone | The toolkit's [generic support pointer](../packs/global/support.md) | Review a public change, then accept a specific commit locally |
+| Anyone | WD Context's [support topic](../skills/wd-context/references/global/support.md) | Review a public change, then accept a specific commit locally |
 | Personal | One private repository for approved durable personal packs | Owner reviews changes and pushes to the private origin |
 | Team | One internal repository per permitted audience | Team reviews internal changes using its own access controls |
 | One assignment | Local working note or an approved team-only working area | Remove its binding after closure |
@@ -37,10 +37,10 @@ enforce read permissions.
 
 ## Optional upstream recommendations
 
-Follow the [shared index](../packs/global/README.md) in an approved checkout.
-For a project that wants recommendations, review and copy only
-`packs/global/upstream-skills.md` at a specific commit into the receiving knowledge
-repository under the same path. Record the source commit in the receiving review.
+Follow the [shared index](../skills/wd-context/references/global/README.md) in an approved checkout.
+For a project that wants recommendations, review the published topic at a specific commit.
+Copy `skills/wd-context/references/global/upstream-skills.md` from the toolkit
+to `packs/global/upstream-skills.md` in the receiving knowledge repository. Record the source commit in the receiving review.
 Register this entry inside `areas` and use `brief.py --area recommendations`.
 Skip this entry entirely on other projects. No support reply or installation is implied.
 
@@ -56,7 +56,7 @@ Skip this entry entirely on other projects. No support reply or installation is 
 ## Optional shared support area
 
 Use the reviewed toolkit checkout or an approved mirror. Inspect
-`git -C "$TOOLKIT" show "$PIN:packs/global/support.md"` at the full approved commit.
+`git -C "$TOOLKIT" show "$PIN:skills/wd-context/references/global/support.md"` at the full approved commit.
 Import only that text as `packs/global/support.md` in the destination through normal
 review. Record the toolkit commit in the import commit message. Keep a separate
 `packs/policy/support.md` with the receiving owner's rules. Commit both files. Add

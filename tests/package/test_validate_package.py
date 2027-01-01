@@ -123,8 +123,7 @@ class PackageValidatorTests(unittest.TestCase):
         self.assertEqual(validator.validate_package(self.root)[1], [])
 
     def test_global_index_requires_real_topics(self):
-        self.skill("wd-review")
-        index = self.root / "packs/global/README.md"
+        index = self.skill("wd-context") / "references/global/README.md"
         self.write(index, "[Findings](upstream-skills.md)\n")
         _, errors = validator.validate_package(self.root)
         self.assertTrue(any("upstream-skills.md" in e for e in errors), errors)

@@ -4,7 +4,7 @@ import ast
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1] / "skills"
-SOURCE = ROOT / "wd-project-context/scripts"
+SOURCE = ROOT / "wd-context/scripts"
 DEST = ROOT / "wd-workspace/scripts/workspace_v1.py"
 
 

@@ -7,6 +7,19 @@ notes, app, workspace map, feedback, identities and provider state in its
 own environment. Never transfer home directories, Git histories of private
 projects, raw transcripts, phone pairing material or local session receipts.
 
+## Replace the previous context reader
+
+The catalog now has one context reader, `wd-context`. For an existing host,
+inventory the old `wd-project-context` installation and any customizations before
+replacing it. Stage the new release separately. Update launch commands, provider
+links, review routes and any pinned map digests that refer to the old path.
+Remove the previous installation using its original manager. No alias is provided.
+Check each client lists one reader. Re-run registration checks, start a new
+session for each changed map and verify an ordinary review and an explicit read.
+Keep the existing private Git store. No knowledge history rewrite is required.
+To roll back, restore the previous release and its matching host configuration
+together.
+
 ## First run
 
 Use a fresh checkout or unpacked release outside the application. On macOS
@@ -73,7 +86,7 @@ export CONTEXT_EXPECT_MAP="${APPROVED_MAP_SHA256:?}"
 export CONTEXT_SESSION_DIR="${STATE:?}"
 python3 -IB "$SKILLS/wd-workspace/scripts/workspace.py" check \
   --repo "$PRODUCT" --project "$PROJECT" --expect-map "$CONTEXT_EXPECT_MAP" --cases "$ROUTES"
-python3 -IB "$SKILLS/wd-project-context/scripts/brief.py" --repo "$PRODUCT" --check
+python3 -IB "$SKILLS/wd-context/scripts/brief.py" --repo "$PRODUCT" --check
 ```
 
 The first check proves the binding. The second reads default guidance and

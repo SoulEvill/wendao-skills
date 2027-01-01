@@ -42,7 +42,7 @@ class WorkspaceTests(unittest.TestCase):
         self.tool = home / "only-workspace"
         shutil.copytree(TOOLS / "wd-workspace", self.tool)
         self.ws = self.tool / "scripts/workspace.py"
-        self.reader = TOOLS / "wd-project-context/scripts/brief.py"
+        self.reader = TOOLS / "wd-context/scripts/brief.py"
         self.raw = (self.tool / "assets/workspace.json").read_bytes()
         self.cases = self.tool / "assets/routes.json"
         self.map = home / "workspace.json"

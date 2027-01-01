@@ -22,7 +22,7 @@ Proceed with authorized local work. Pause only the step needing access, sign-in 
 | Managed host or dev container | Runtime, network and filesystem policy, identities, secrets, provider access, test dependencies and allowed permissions. Use the existing bootstrap. |
 | T3 Code | Browser, projects, thread groups, worktree creation, provider instance, model and supported effort per thread. The underlying provider executes the task. |
 | [wd-workspace](../skills/wd-workspace/SKILL.md) | Register one external v1 map, test routes and verify review evidence against the exact Git change. |
-| [wd-project-context](../skills/wd-project-context/SKILL.md) | Read scoped knowledge, explain missing paths, pin a session and load a requested working note. |
+| [wd-context](../skills/wd-context/SKILL.md) | Read scoped knowledge, explain missing paths, pin a session and load a requested working note. |
 | [wd-pr-review](../skills/wd-pr-review/SKILL.md) | Apply the review method and optional approved preferences. Draft findings with evidence. |
 | [wd-meta-skill-loop](../skills/wd-meta-skill-loop/SKILL.md) | Optional, explicit feedback and proposed procedure changes. Keep feedback private. No automatic learning or publishing. |
 | [wd-portfolio](../skills/wd-portfolio/SKILL.md) | Optional cross-project tracking. Installing this folder leaves all server workflows inactive until a separate [deployment](coordination.md). |
@@ -68,7 +68,7 @@ Follow the [v1 contract](../skills/wd-workspace/references/contract.md). Use abs
 set -eu
 umask 077
 GATE="${SKILLS:?}/wd-workspace/scripts/workspace.py"
-READER="$SKILLS/wd-project-context/scripts/brief.py"
+READER="$SKILLS/wd-context/scripts/brief.py"
 export CONTEXT_SESSION_DIR="${STATE:?}"
 export CONTEXT_EXPECT_MAP="${APPROVED_MAP_SHA256:?}"
 export CONTEXT_WORKSPACE="${MAP:?}"
@@ -130,7 +130,7 @@ In Settings → Providers select the execution host. Test one approved provider 
 
 Start a fresh project thread in the browser. Give it this assignment with real approved paths substituted.
 
-> Use wd-project-context. Preview what applies to one known file and one deliberately unmapped path. Show project ID, matching document names and the gap without their contents. Check access for the known file. Trace an existing caller, owner and test. Propose the smallest change with a narrow public interface, one failure case and a valid alternative. Surface one decision if necessary. No edits or external actions.
+> Use wd-context. Preview what applies to one known file and one deliberately unmapped path. Show project ID, matching document names and the gap without their contents. Check access for the known file. Trace an existing caller, owner and test. Propose the smallest change with a narrow public interface, one failure case and a valid alternative. Surface one decision if necessary. No edits or external actions.
 
 Verify the answer against the host. If the map variables did not reach the provider, fix the approved launch configuration or have the coordinator supply scoped evidence. A passing host command alone does not prove provider discovery. Once verified, keep the owner in T3. Use one group per outcome, one planning thread, a separate worktree per writer and a fresh independent reviewer. For a named assignment, start a snapshot with a validated task name. Only the writer resumes that task. Give the reviewer the same revision without the task.
 

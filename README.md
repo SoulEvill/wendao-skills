@@ -15,7 +15,7 @@ on its own. To propose a fix, see [Contributing](CONTRIBUTING.md).
 For the optional T3 dashboard, see the [coordinator handoff](docs/coordination.md).
 Keep a separate profile and store in each environment.
 
-Read [shared guidance and upstream findings](packs/global/README.md) for updates.
+[WD Context](skills/wd-context/README.md) includes an optional [shared guidance index](skills/wd-context/references/global/README.md).
 See [knowledge sharing](docs/context-sharing.md) for separate personal and team stores.
 
 ## Install
@@ -94,7 +94,7 @@ Skill names use `wd-` (Wendao), for example `/wd-pr-review`.
 | --- | --- |
 | [wd-portfolio](skills/wd-portfolio/README.md) | Optional T3 coordinator for roadmaps, evidence, holds and delivery acknowledgments. |
 | [wd-workspace](skills/wd-workspace/README.md) | Registers a portable map, checks routing and verifies local review evidence. |
-| [wd-project-context](skills/wd-project-context/README.md) | Selects guidance from a registered Git workspace and pins a handoff across threads. |
+| [wd-context](skills/wd-context/README.md) | Browse shared findings, select approved project guidance and pin a handoff across threads. |
 | [wd-pr-review](skills/wd-pr-review/README.md) | Reviews PRs across nine axes with Standard or Deep investigation, scoped repository guidance, and a draft before publishing. |
 | [wd-meta-skill-loop](skills/wd-meta-skill-loop/README.md) | Records requested feedback and keeps a version history of approved skill edits. |
 

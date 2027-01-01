@@ -67,7 +67,7 @@ uv run --locked python tests/pr_review/contract_review.py --condition nested
 
 The default uses the catalog. To check an installation, add
 `--skills /path/to/trusted/skills` pointing to the parent of the installed
-`wd-project-context` and `wd-workspace` folders. This runs scripts from that
+`wd-context` and `wd-workspace` folders. This runs scripts from that
 directory. Use only an approved release.
 
 The same order extractor changes from reading `items` to reading `data.items`

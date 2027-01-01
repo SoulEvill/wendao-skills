@@ -66,7 +66,7 @@ authority to publish. Ordinary reviews remain usable without this integration.
    shell commands by interpolating filenames. If the list is empty or incomplete,
    report that fact. Avoid a broad project read as a fallback.
 2. Ask the installed context reader for reviewer guidance using those paths and
-   the supplied session if present. With WD Project Context, pass each path as
+   the supplied session if present. With WD Context, pass each path as
    one argument `--changed=PATH`, add `--session NAME` for a pin, and request
    `--json`. Omit task, resume and start options. Never run a reader from the
    proposed diff. Keep writer notes out of the review.

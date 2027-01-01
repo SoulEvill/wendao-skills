@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills/wd-project-context/scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills/wd-context/scripts"))
 import context
 
 CHANGE = "evaluation/mock-server/handler.py"

@@ -16,7 +16,7 @@ def require(ok, what):
 
 def trial(skills, root):
     gate = skills / "wd-workspace/scripts/workspace.py"
-    reader = skills / "wd-project-context/scripts/brief.py"
+    reader = skills / "wd-context/scripts/brief.py"
     state = root / "receipts"
     state.mkdir(mode=0o700)
     env = dict(PATH=os.environ["PATH"], HOME=str(root), GIT_CONFIG_NOSYSTEM="1",

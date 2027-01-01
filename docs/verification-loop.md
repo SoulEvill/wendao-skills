@@ -37,7 +37,7 @@ Use approved tools outside the proposed change. Freeze the project, base,
 head, map fingerprint, knowledge revision and session independently of the
 packet. Use [wd-workspace](../skills/wd-workspace/references/review.md)
 `review --paths-only` to derive every changed path. Pass each to
-[wd-project-context](../skills/wd-project-context/README.md#try-a-handoff)
+[wd-context](../skills/wd-context/README.md#try-a-handoff)
 at the same pin without a task or resume. Verify its JSON through `review`
 on stdin. Stop on gaps or refusal. Repeat if any frozen input changes.
 

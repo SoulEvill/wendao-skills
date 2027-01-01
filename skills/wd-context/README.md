@@ -1,4 +1,4 @@
-# WD Project Context
+# WD Context
 
 Ask “What conventions apply to the files I changed?” or “Pick up the checkout
 handoff.” The agent loads the matching guidance, reports missing coverage and
@@ -6,19 +6,30 @@ cites the knowledge commit. Ask it to pin a session when several threads need
 the same evidence. An independent review can use that snapshot without the
 author's working note.
 
+## Two sources
+
+| Question | Source |
+| --- | --- |
+| What ships with this version? | The [shared index](references/global/README.md) and the requested public topic. No repository login or workspace is needed. |
+| What did this team or project accept? | The registered Git knowledge source for this environment at the selected revision. |
+| What changed upstream? | Compare reviewed toolkit revisions. Adoption is a separate local decision. |
+
+The installed catalog is a snapshot. Updating it never changes an approved project
+brief. Ask explicitly to compare published findings and local guidance. Keep
+private notes in the registered repository and working plans out of ordinary reviews.
+
 ## Install
 
 Run this from the root of the reviewed catalog checkout.
 
 ```sh
-npx skills@1.13.1 add "$PWD" --skill wd-project-context --agent cursor claude-code codex -g
+npx skills@1.13.1 add "$PWD" --skill wd-context --agent cursor claude-code codex -g
 ```
 
 Install once per trusted execution environment. Remove `-g` for a project install.
 The reader uses Python 3.9+ and Git. It has no Python package dependencies.
 The optional GitHub adapter requires an authenticated `gh` on the host.
-A host with the earlier `project-context` pilot can keep using it until cutover.
-Choose one installation for that profile to avoid competing instructions.
+Keep one installation per profile. Retire any pilot installation at cutover.
 
 For managed hosts, pin the approved map using `CONTEXT_EXPECT_MAP` or
 `--expect-map SHA256` before any source access. A pinned read includes

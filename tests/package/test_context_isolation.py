@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills/wd-project-context/scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills/wd-context/scripts"))
 import brief
 from test_context import git
 from test_context_sessions import save

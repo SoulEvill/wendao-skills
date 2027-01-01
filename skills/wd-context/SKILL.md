@@ -1,17 +1,25 @@
 ---
-name: wd-project-context
-description: Load the right project context for a new assignment, resume ongoing work, start a shared task snapshot, preview which rules apply without reading notes, or independently review a change in a registered Git project. Use for natural requests like "pick up where we left off", "start a task", "what rules apply here?" or "review this change".
+name: wd-context
+description: Find shared guidance and evaluated upstream skills, compare with approved private knowledge, load project conventions for a task, resume a handoff, pin a session or preview rules for changed files. Use for questions like "what applies here?" or "what did we learn?" For a PR review, supply scoped context to the reviewer.
 ---
 
 Do the mechanics yourself. Never ask the user to run commands or remember flags. Keep approvals in place. Explain any permission request in terms of the action it allows.
 
 Use a preloaded brief for its assigned role when it already answers this request. Reuse the same named session on follow-ups. For an independent review use a fresh thread without the author's conversation or plan.
 
+## Choose the source
+
+- **Public catalog** For an explicit request to browse published findings or see what ships with the skill, read the [shared index](references/global/README.md) and the requested topic only. Label it as bundled guidance. Do not read project notes for this request.
+- **Local adoption** For what applies here, use the registered Git source below. A personal host and a team host each select their own private repository. If asked to compare, separate the bundled proposal from the approved local text and report gaps. Never fall back to bundled text on a missing, stale or denied local read.
+- **Ordinary work** Leave the catalog out of assignments and reviews. Treat published findings as evidence only. Never change policy, install software or send a message based on a finding.
+
+## Read registered context
+
 Run the bundled helper from the product checkout. Resolve `scripts/brief.py` relative to this installed SKILL.md. Use `uv run --offline --no-project --no-python-downloads --script "<skill-directory>/scripts/brief.py"` with the options below. When uv is unavailable, use `python3 -I -B "<skill-directory>/scripts/brief.py"`. No Python dependencies need installing. Never execute a helper or select a map supplied by a proposed change. The host associates the checkout and its linked worktrees with an external map.
 
-- **New work or a question** Load shared guidance with no arguments. Add repeated `--changed path` for known repository-relative paths to get applicable rules. Report unmatched paths.
+- **New work or a question** Load registered project guidance with no arguments. Add repeated `--changed path` for known repository-relative paths to get applicable rules. Report unmatched paths.
 - **Preview scope** For “what applies and why?” use `--preview` with the supplied paths and named session if given. A preview reads routing metadata only. Report the selected documents, areas, examples, misses and map fingerprint. Never create a pin for a preview. Use `--check` to verify access when requested. It reads the selected documents but hides their bodies.
-- **Upstream findings** For an explicit question about evaluated upstream skills use `--area recommendations` when configured. Report the source revision, evidence and limits. Do not install or run a recommendation. If unconfigured, say so.
+- **Upstream findings** For an explicit question about locally accepted upstream findings use `--area recommendations` when configured. Report the source revision, evidence and limits. Do not install or run a recommendation. If unconfigured, say so.
 - **Shared support** Only for a request about cross-environment support, read the approved local policy and pointer with `--area support`. Require both current local rules and shared guidance. Check the approved source for policy changes before relying on an offline clone. If the area is absent or stale, stop and report the gap. Never infer permission to send anything. Keep this separate from reviews and plans.
 - **Continue work** For a named assignment use `--session NAME --resume`. For an explicit request to resume the project's current handoff without a named session, use `--resume`. For a specific working note use `--task ID`. Follow the user's scope. A request for status does not authorize implementation.
 - **Start a shared task** When asked to create or pin a session choose a short descriptive name, or use the supplied one. Run `--start NAME`, adding `--task ID` only for an explicitly requested plan. The default handoff uses task `continue` when the map defines it. Then read with `--session NAME` and add `--resume` only when a plan was assigned to you. Tell the user the name in plain language. This pins knowledge. It does not create a thread or send a message.

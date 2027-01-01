@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 SKILLS = Path(__file__).resolve().parents[2] / "skills"
-sys.path.insert(0, str(SKILLS / "wd-project-context/scripts"))
+sys.path.insert(0, str(SKILLS / "wd-context/scripts"))
 import context
 
 
@@ -20,7 +20,7 @@ class PortableTests(unittest.TestCase):
         self.home = Path(tmp.name)
 
     def test_each_installed_cli_can_explain_itself_without_site_packages(self):
-        for name, programs in (("wd-project-context", ("brief.py", "context.py")),
+        for name, programs in (("wd-context", ("brief.py", "context.py")),
                                ("wd-workspace", ("workspace.py",))):
             copy = shutil.copytree(SKILLS / name, self.home / name)
             for program in programs:

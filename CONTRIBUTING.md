@@ -40,10 +40,7 @@ the catalog copy. Existing users can then switch on their own schedule.
 
 ```sh
 uv sync --locked
-uv run python scripts/validate_package.py
-uv run python -m unittest discover -s tests/package -v
-uv run python -m unittest discover -s tests/pr_review -v
-bash tests/meta_loop/run.sh
+uv run --locked python scripts/verify.py
 bash tests/package.sh
 ```
 
@@ -58,8 +55,10 @@ See [test instructions](tests/README.md).
 
 ## Publishing
 
-Users install from this repository's default branch. Review changes, run checks,
-then merge. Commits identify versions: install with `#<full-commit-sha>` to pin or
-roll back; updates preserve that ref. Add a Git tag when a named reference is useful.
-There is no separate npm publishing step. Native plugin marketplaces are an optional
-future distribution channel; installation uses the standard skills CLI.
+Use the [rollout guide](docs/rollout.md) from the exact reviewed revision.
+The default branch can differ from a release candidate. Re-run verification
+after each revision and attach results to the pull request with the full commit,
+platform, commands and skipped checks. For native T3 coverage run
+`uv run --locked python scripts/verify.py --t3 "$APPROVED_T3"` with a trusted
+absolute binary path. Use disposable profiles. Keep personal settings out of
+the evidence. Merge and tagging are separate decisions. No npm publication is needed.

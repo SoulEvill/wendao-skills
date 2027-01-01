@@ -71,6 +71,13 @@ and T3's [isolated app exercise](https://github.com/pingdotgg/t3code/blob/main/.
 and [on-demand Windows testing](https://github.com/pingdotgg/t3code/blob/main/.github/workflows/windows-tests.yml).
 These are upstream references. No third-party skill is bundled.
 
+## Release evidence
+
+For each proposal attach verification to the exact revision in the pull
+request. Record installed client checks, OS and Python versions and whether the
+two disposable T3 tests ran. The examples below document previous runs.
+Use [the current procedure](../CONTRIBUTING.md#checks) for a new revision.
+
 ## Executed checks
 
 ### Five-skill candidate on Apple silicon, January 1, 2027
