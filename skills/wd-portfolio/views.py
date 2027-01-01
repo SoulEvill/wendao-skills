@@ -6,6 +6,7 @@
 import json
 from pathlib import Path
 import subprocess
+import unicodedata
 
 ROADMAP_GAP = "Roadmap metadata unavailable for planning. Check the private wd-roadmap.json."
 
@@ -91,8 +92,21 @@ def target_lines(item):
         yield "    Target · {scope} · {repo} · {component} · ".format(**target)+skill+" · "+target["path"]
 
 
-def _text(value):
+def _identifier(value):
     if not isinstance(value, str) or not value.isprintable():
+        raise ValueError("Invalid roadmap identifier")
+    return value
+
+
+def _text(value, *, multiline=False):
+    if not isinstance(value, str):
+        raise ValueError("Expected roadmap text")
+    # Joiners are used in scripts and emoji. Only notes may span lines.
+    allowed = "\u200c\u200d"
+    if multiline:
+        value = value.replace("\r\n", "\n")
+        allowed += "\n"
+    if any(c not in allowed and unicodedata.category(c) in {"Cc", "Cf", "Cs", "Zl", "Zp"} for c in value):
         raise ValueError("Invalid roadmap text")
     return value
 
@@ -105,9 +119,9 @@ def _list(value):
 
 def _id_map(mapping):
     for name, ids in mapping.items():
-        _text(name)
+        _identifier(name)
         for key in _list(ids):
-            _text(key)
+            _identifier(key)
     return mapping
 
 
@@ -140,7 +154,7 @@ def plan(items, spec):
         for phase in _list(track["phases"]):
             cards = []
             for key in _list(phase["items"]):
-                _text(key)
+                _identifier(key)
                 if key in seen:
                     raise ValueError("Duplicate placement in roadmap")
                 seen.add(key)
@@ -151,8 +165,8 @@ def plan(items, spec):
             reference = phase.get("reference", False)
             if not isinstance(reference, bool):
                 raise ValueError("Invalid roadmap reference flag")
-            phases.append(dict(name=_text(phase["name"]),note=_text(phase.get("note","")),tasks=cards,
-                               proposed=not phase["items"],reference=reference))
+            phases.append(dict(name=_text(phase["name"]), note=_text(phase.get("note",""), multiline=True),
+                               tasks=cards, proposed=not phase["items"], reference=reference))
         tracks.append(dict(name=_text(track["name"]),goal=_text(track["goal"]),phases=phases))
     extra = sorted(rows.keys()-seen)
     if extra:
@@ -173,12 +187,14 @@ def checkout(path):
 def apply_layout(view, spec):
     """Keep exact item annotations independent of planning errors."""
     try:
+        section = "related"
         related = _id_map(spec.get("related", {}))
+        section = "tracks or after"
         view["roadmap"], gaps = plan(view["items"],spec)
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         related = {}
         view["roadmap"], gaps = plan(view["items"], {})
-        gaps.append(ROADMAP_GAP)
+        gaps.append(f"{ROADMAP_GAP} Invalid {section} data.")
     view["failures"].extend(gaps)
     view["failures"].extend(annotate(view["items"], spec))
     return related
@@ -223,7 +239,7 @@ def report(view):
                 out.append("  {id} · {state} · {outcome} · {next}".format(**r)+(" · HELD" if r["held"] else "")+gate)
                 out.extend(target_lines(r))
             if ph["note"]:
-                out.append("  "+ph["note"])
+                out.extend("  │ "+line for line in ph["note"].split("\n"))
     out.extend("GAP · "+g for g in view.get("failures",[]))
     return "\n".join(out)
 

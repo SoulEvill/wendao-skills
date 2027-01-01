@@ -47,6 +47,23 @@ class TestViews(unittest.TestCase):
         with self.assertRaises(ValueError):
             views.plan(self.items,self.spec)
 
+    def test_unicode_descriptions_and_multiline_notes(self):
+        track = self.spec["tracks"][0]
+        track.update(name="Team 👩‍💻", goal="Étape\u00a02")
+        note = "確認する\nGAP · example\n  T-9 · Done"
+        track["phases"][0].update(name="Plan\u202fA", note=note)
+        view = dict(items=self.items, failures=[], generatedAt="sample")
+        views.apply_layout(view, self.spec)
+        self.assertEqual(view["failures"], [])
+        self.assertEqual(view["roadmap"][0]["phases"][0]["note"], note)
+        report = views.report(view)
+        self.assertIn("Team 👩‍💻 · Étape\u00a02", report)
+        self.assertIn("Plan\u202fA", report)
+        self.assertIn("確認する", report)
+        self.assertIn("GAP · example", report)
+        self.assertNotIn("\nGAP ·", report)
+        self.assertNotIn("\n  T-9 ·", report)
+
     @patch.object(views,"checkout",return_value={"branch":"test","head":"123"})
     def test_settling_last_thread_never_closes_decision(self, _):
         t=dict(id="mcp:1",link="https://example.org/thread",project="Repo",settled=True,
@@ -134,11 +151,16 @@ class LocationTests(unittest.TestCase):
         phase = dict(name="Check", items=["T-1"])
         track = dict(name="Plan", goal="", phases=[phase])
         for broken in (dict(tracks=[{}]), dict(tracks=[dict(track, name="\ud800")]),
+                       dict(tracks=[dict(track, goal="private\nGAP · fake")]),
+                       dict(tracks=[dict(track, phases=[dict(phase, note="private\x1b[2J")])]),
+                       dict(tracks=[dict(track, phases=[dict(phase, note="private\u202e")])]),
                        dict(tracks=[dict(track, phases=[dict(phase, note="\udfff")])]),
                        dict(after={"T-1":["\ud800"]}), dict(related={"\udfff":["T-1"]})):
             with self.subTest(broken=broken):
                 data = dict(items=[item("T-1")], projects=[], failures=[], generatedAt="sample")
                 views.enrich(data, dict(self.spec, **broken), {}, {})
+                self.assertIn(next(iter(broken)), data["failures"][0])
+                self.assertNotIn("GAP · fake", data["failures"][0])
                 for output in (views.report(data), dashboard.render(data), json.dumps(data, ensure_ascii=False)):
                     output.encode("utf-8")
                     for text in ("Tooling", "docs/setup.md", "Roadmap metadata unavailable"):
@@ -205,7 +227,7 @@ class LocationTests(unittest.TestCase):
                          ["T-1 · invalid category"])
         self.assertNotIn("category", row)
         self.assertEqual(row["locations"], self.targets)
-        for override in (dict(state="Done"), dict(component=""), dict(path="line\nbreak"),
+        for override in (dict(state="Done"), dict(component=""), dict(path="line\nbreak"), dict(path="a\u00a0b"),
                          dict(repo=None), dict(skill=["unknown"]), dict(path="\ud800")):
             with self.subTest(override=override):
                 items = [item("T-1"), item("T-2")]
