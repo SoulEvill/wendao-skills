@@ -55,3 +55,34 @@ class Exchange(unittest.TestCase):
                 wd.select_home({"home":str(root)})
             with self.assertRaises(ValueError):
                 wd.select_home({"home":"."})
+
+    def test_edited_during_duplicate_check(self):
+        record = dict(ITEM, tags=ITEM["tags"]+["receipt-1-adopted"])
+        newer = dict(record,revision=4,tags=ITEM["tags"]+["receipt-2-rolled-back"])
+        line=exchange.prepare(PIN,1,"adopted")
+        with patch.object(wd,"records",side_effect=[({"KIT-1":record},{}),({"KIT-1":newer},{})]), \
+                patch.object(wd,"start") as submit:
+            with self.assertRaisesRegex(ValueError,"Reconcile"):
+                wd.accept_receipt({},"KIT-1",line,"")
+            submit.assert_not_called()
+
+    def test_default_refuses_cli_payload(self):
+        with patch.object(wd,"call") as send:
+            with self.assertRaisesRegex(ValueError,"command-line"):
+                wd.start({}, "wd-portfolio", {"command":{"op":"report"}})
+            send.assert_not_called()
+
+    def test_linked_coordinator_requires_explicit_read_binding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp).resolve()
+            writer,reader=root/"owner",root/"reader"
+            writer.mkdir()
+            reader.mkdir()
+            config={"coordinator":"A","projects":{"A":str(writer)}}
+            with patch.object(wd,"repo",return_value=root), patch.object(wd,"checkout",return_value=reader):
+                with self.assertRaises(ValueError):
+                    wd.scope(config,"roadmap")
+                config["readCheckouts"]=[str(reader)]
+                self.assertEqual(wd.scope(config,"view"),"A")
+                with self.assertRaises(ValueError):
+                    wd.scope(config,"apply")

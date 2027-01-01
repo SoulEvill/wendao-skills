@@ -69,7 +69,7 @@ run and the resulting record. For a blocked or paused run, surface the reason.
 
 ## Individual workers
 
-Do not read cross-project status. For a registered assignment, use `report`
+Do not read cross-project status. Return findings to the coordinator by default. Only on a trusted host with direct reporting enabled for a registered assignment, use `report`
 with the report JSON above, omitting thread. Use the assigned ID and revision
 you actually saw, a stable short event ID and a single-line factual summary.
 The adapter verifies current T3 thread membership. For a workflow asking for

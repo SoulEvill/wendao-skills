@@ -27,7 +27,7 @@ before an upgrade. No running server, profile, token or database ships here.
    reviewed copy. It creates a definition or checks for an exact match. Explicitly
    review upgrades, bump the affected versions, keep old definitions available
    while their runs are open and preserve the server state for recovery.
-4. Install this folder under the approved skills directory as `wd-portfolio`.
+4. Confirm the boundary below before enabling any write. Install this folder under the approved skills directory as `wd-portfolio`.
    Use the coordinator checkout to run `python3 -IB /trusted/wd-portfolio/wd.py pulse`.
    Create one synthetic item using SKILL.md and verify it with get, then test
    stale writes, intervention and readback before connecting real data.
@@ -43,6 +43,7 @@ Example profile with fictional values
   "projects": {"Docs": "/srv/team/docs"},
   "bindings": {"Docs": "registered-project-id"},
   "limit": 2,
+  "allowCliPayloads": false,
   "view": "/srv/team/private/wd-portfolio-view.json",
   "pulse": false
 }
@@ -57,13 +58,38 @@ Refresh it after direct administrative changes. A failed publish may leave a
 committed change and a stale projection. Inspect the run, read the live item and
 resume the original failed step. Do not blindly launch a replacement.
 
+## Confirm the boundary before writes
+
+T3 CLI 0.1.18 passes workflow input as command-line arguments. Other processes
+with permission to inspect arguments could see the text. The default profile
+refuses workflow writes, including the initial pulse. Only set
+`allowCliPayloads` to true in a private profile after the owner confirms a
+single-trust execution environment with appropriate process isolation and
+allows this transport. Never include secrets or sensitive payloads. If that
+condition fails, keep the tools read-only. A separate hosted workflow is a
+separate trust decision.
+
+Use one binding per Git repository. The coordinator must run in the exact
+bound checkout. If T3 creates a new coordinator worktree, the owner may
+add its canonical root to the profile's `readCheckouts` array after checking
+it belongs to the same repository. This permits only `view` and `roadmap`
+there. Remove the entry before reusing a checkout path. Keep workers outside
+the coordinator checkout. Leave `allowWorkerReports` off unless the owner
+trusts workers with store access. Pass results back to the coordinator.
+Routing checks cannot prevent a user with direct access from reading the store.
+
 ## Use the installed coordinator
 
 After approval, use the standard CLI with the reviewed local checkout as
 its source. Install only for the approved account and clients. For example,
 from the release root with the approved version of the CLI available locally
 run `npx --offline skills@1.13.1 add . --skill wd-portfolio --agent codex -g`.
-Pin the installed bytes and check them before use. Keep the profile and
+If the CLI package is absent
+from the approved cache, request it through the normal software mirror or
+have the administrator stage the entire reviewed `wd-portfolio` folder as a
+unit under the authorized discovery root, outside project checkouts. Do not
+use an unreviewed network fallback. Pin the installed bytes and check them
+against the reviewed folder before use. Keep the profile and
 workflow outside editable project checkouts.
 
 In the coordinator checkout, run the installed `wd.py` with `python3 -IB`

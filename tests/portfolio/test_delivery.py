@@ -31,7 +31,7 @@ class Host:
             cli=fixture.T3, coordinator="Desk", home=str(self.home),
             workflows=str(self.home/"workflows"), projects={"Desk":str(self.repo)},
             bindings={"Desk":self.project_id}, view=str(self.root/"wd-portfolio-view.json"),
-            pulse=False, limit=2)))
+            pulse=False, limit=2, allowCliPayloads=True)))
         self.profile.chmod(0o600)
         self.run([sys.executable,"-IB",SKILL/"install.py",self.profile])
         (self.root/"wd-roadmap.json").write_text(json.dumps(dict(version=1,tracks=[
@@ -84,13 +84,21 @@ class Delivery(unittest.TestCase):
             publisher.wd("receipt","KIT-1",data=first,reject="Verify the approved channel")
             publisher.wd(*args,data=first.replace(RELEASE,"f"*40),reject="Wrong or ambiguous release")
             publisher.wd(*args,data=first)
+            def check_receipt(seq, state):
+                row=json.loads(publisher.wd("get","KIT-1"))
+                self.assertEqual(row["state"],"Waiting")
+                self.assertEqual(row["evidence"],[])
+                self.assertIn(f"receipt-{seq}-{state}",row["tags"])
+            check_receipt(1,"received")
             self.assertIn("already current",publisher.wd(*args,data=first))
             publisher.wd(*args,data=consumer.receipt(2,"blocked"))
             publisher.wd(*args,data=first,reject="Late or conflicting")
             publisher.wd(*args,data=consumer.receipt(2,"adopted"),reject="Late or conflicting")
+            check_receipt(2,"blocked")
             self.assertIn("Reported blocked",publisher.wd("roadmap"))
             self.assertNotIn("Reported blocked",consumer.wd("roadmap"))
             publisher.wd(*args,data=consumer.receipt(3,"verified"))
+            check_receipt(3,"verified")
             self.assertIn("Reported verified",publisher.wd("html"))
             publisher.wd(*args,data=consumer.receipt(4,"adopted"))
             final=json.loads(publisher.wd("get","KIT-1"))
@@ -98,3 +106,14 @@ class Delivery(unittest.TestCase):
             self.assertIn("Reported adopted",publisher.wd("view"))
             self.assertEqual(json.loads(consumer.wd("get","KIT-1"))["revision"],1)
             self.assertFalse(json.loads(publisher.wd("snapshot"))["failures"])
+            def action(op, rev, **kwargs):
+                cmd = dict(id="KIT-1",revision=rev,op=op,**kwargs)
+                publisher.wd("apply",data=json.dumps(cmd))
+            action("report",5,event="owner",summary="Synthetic owner confirmed",link="",thread="")
+            action("close",5,event="owner",next="Complete")
+            rollback=consumer.receipt(5,"rolled-back")
+            publisher.wd(*args,data=rollback,reject="Waiting")
+            action("reopen",6,next="Review rollback")
+            action("edit",7,patch={"state":"Waiting"})
+            publisher.wd(*args,data=rollback)
+            self.assertIn("Reported rolled-back",publisher.wd("roadmap"))

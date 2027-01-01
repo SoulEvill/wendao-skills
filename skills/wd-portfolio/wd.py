@@ -50,7 +50,12 @@ def select_home(config):
     os.environ["T3CODE_HOME"] = str(home)
 
 
-def scope(config):
+def checkout(path):
+    return Path(subprocess.check_output(["git","-C",str(path),"rev-parse","--show-toplevel"],
+                                        timeout=5,stderr=subprocess.DEVNULL,text=True).strip()).resolve(strict=True)
+
+
+def scope(config,action):
     here=repo(Path.cwd())
     matches=[]
     for k,v in config["projects"].items():
@@ -61,7 +66,13 @@ def scope(config):
             continue
     if len(matches)!=1:
         raise ValueError("No unique project binding")
-    return matches[0]
+    selected=matches[0]
+    if selected==config["coordinator"] and action!="report":
+        current=checkout(Path.cwd())
+        if current!=Path(config["projects"][selected]):
+            if action not in ("view","roadmap") or str(current) not in config.get("readCheckouts",[]):
+                raise ValueError("Use the bound coordinator checkout")
+    return selected
 
 
 def call(config,*args):
@@ -75,6 +86,8 @@ def call(config,*args):
 
 
 def start(config,name,payload,attempt=''):
+    if config.get("allowCliPayloads") is not True:
+        raise ValueError("This CLI requires command-line payloads. Confirm host isolation with the owner first")
     source=json.dumps(payload,ensure_ascii=False,sort_keys=True,separators=(",",":"))
     if len(source.encode())>90000:
         raise ValueError("Request too large for the CLI")
@@ -204,6 +217,21 @@ def private_view(config):
     return data
 
 
+def accept_receipt(config,key,line,attempt):
+    rows,_=records(config)
+    row=rows[key]
+    cmd=exchange.update(row,line)
+    if cmd:
+        result=start(config,"wd-portfolio",{"command":cmd},attempt)
+    else:
+        result={"result":{"ok":True,"message":"already current"}}
+    current=records(config)[0][key]
+    expected={**row, **cmd["patch"], "revision":row["revision"]+1} if cmd else row
+    if any(current[k]!=expected[k] for k in ("tags","state","held","revision","next") if k in expected):
+        raise ValueError("Reconcile receipt with the current item")
+    return result
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile",type=Path,default=Path.home()/".config/wd-portfolio.json")
@@ -216,7 +244,7 @@ def main():
         raise ValueError("Use a private profile file at a canonical path")
     config=json.loads(args.profile.read_text())
     select_home(config)
-    project=scope(config)
+    project=scope(config,args.action)
     if args.action=="report":
         # Workers see no portfolio rows. Verify their current thread in their own registered project.
         cmd=json.load(sys.stdin)
@@ -226,8 +254,14 @@ def main():
         _,live,gaps=observe.observe(config["cli"],{project:config["projects"][project]},bindings=config["bindings"])
         if gaps or tid not in live:
             raise ValueError("Unverified reporting thread")
-        rows,_=records(config)
-        if tid not in rows.get(cmd["id"],{}).get("threads",[]):
+        if config.get("allowWorkerReports") is not True:
+            raise ValueError("Return evidence to the coordinator")
+        import re
+        if not re.fullmatch(r"[A-Z][A-Z0-9-]{0,30}-[1-9][0-9]{0,10}",cmd["id"]):
+            raise ValueError("Invalid assignment ID")
+        target=ROOT+"item/"+cmd["id"]
+        matches=[e["value"] for e in call(config,"store","list",target) if e["key"]==target]
+        if len(matches)!=1 or matches[0]["id"]!=cmd["id"] or tid not in matches[0]["threads"]:
             raise ValueError("Thread has no explicit assignment")
         cmd["thread"]=tid
         result=start(config,"wd-portfolio",{"command":cmd},args.attempt)
@@ -238,17 +272,7 @@ def main():
             raise ValueError("Choose a dedicated release item")
         if not args.confirm_source:
             raise ValueError("Verify the approved channel and sender first")
-        rows,_=records(config)
-        row=rows[args.id]
-        line=sys.stdin.read(160)
-        cmd=exchange.update(row,line)
-        if cmd:
-            result=start(config,"wd-portfolio",{"command":cmd},args.attempt)
-            rows,_=records(config)
-            if any(rows[args.id][k] != v for k,v in cmd["patch"].items()):
-                raise ValueError("Reconcile receipt with the current item")
-        else:
-            result={"result":{"ok":True,"message":"already current"}}
+        result=accept_receipt(config,args.id,sys.stdin.read(160),args.attempt)
     elif args.action=="view":
         result=private_view(config)
     elif args.action=="roadmap":

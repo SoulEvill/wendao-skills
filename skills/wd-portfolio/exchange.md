@@ -61,3 +61,9 @@ history in the approved conversation. Duplicates are harmless. Reconcile
 late reports, conflicting numbers, changed releases and concurrent edits
 with the sender. Never force an overwrite. The item stays Waiting for local
 follow-up. Closing requires a separate evidence record and an owner decision.
+
+If a later rollback arrives after closure, keep it pending and ask the local
+owner to reopen the dedicated item. With approval, read its current revision,
+use `reopen`, read the new revision, then use `edit` to put the item back in
+Waiting. Preserve its pin and sequence tag. Verify the sender again and record
+the higher numbered rollback. Never silently discard the previous evidence.

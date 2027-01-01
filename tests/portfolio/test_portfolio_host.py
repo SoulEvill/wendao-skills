@@ -56,7 +56,7 @@ class Host(unittest.TestCase):
         run=dict(runId="1",status="completed",result=dict(ok=True))
         with patch.object(wd,"call",return_value=dict(run=run)) as call:
             for attempt in ["","", "confirmed-rejection-2"]:
-                wd.start({},"wd-portfolio",dict(command={"op":"close"}),attempt)
+                wd.start({"allowCliPayloads":True},"wd-portfolio",dict(command={"op":"close"}),attempt)
             a,b,c=[x.args[-1] for x in call.call_args_list]
             self.assertEqual(a,b)
             self.assertNotEqual(b,c)

@@ -66,7 +66,7 @@ permission, skipped test or unsupported host remains an open check.
 
 1. Use an owner-controlled T3 environment. For an existing setup first check
    the configured home, the CLI target, other workflows and store ownership.
-   Use a separate server when readers have different permissions. Preserve
+   Check that workflow input in process arguments is permitted under the local isolation policy. Use a separate server when readers have different permissions. Preserve
    the supported backup and previous pins. Stop on an unknown existing
    portfolio or a conflicting definition.
 2. Have the local administrator enable Workflows and register the coordinator
@@ -107,6 +107,20 @@ thread with an answer or fix pin and a verification step. A request for
 changes can be resolved independently of adoption. For the next release,
 use a fresh tracking item. Never include internal identifiers, raw review
 comments, transcripts, screenshots, paths, logs, credentials or private URLs.
+
+A minimal approved conversation can look like this. Each row comes from a
+separately authorized action. Keep the public pin constant for the thread.
+
+| Direction | Example |
+| --- | --- |
+| Maintainer to recipient | A candidate is available. Run the synthetic profile checks and use the prior approved pin for rollback. |
+| Recipient to maintainer | Received, update 1. Does the offline suite prove the native integration? |
+| Maintainer to recipient | No. Run the two disposable host tests when approved. A skipped native test leaves adoption unknown. |
+| Recipient to maintainer | Blocked, update 2. No further details approved. |
+
+Send the structured status alone when only acknowledgment fields are
+approved. Pin each side to the same conversation. Use a separate local item
+per release and recipient. Never send a tracker export in either direction.
 
 See [status exchange](../skills/wd-portfolio/exchange.md) for an exact
 example and the receiving check. For initial T3 onboarding and existing

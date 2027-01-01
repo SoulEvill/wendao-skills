@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import sys
 import tempfile
+import subprocess
 
 
 def definition(projects, model=None, pulse=False, limit=2, view=None):
@@ -60,6 +61,16 @@ if __name__ == "__main__":
             or len({Path(v).resolve() for v in projects.values()})!=len(projects)
             or any(not Path(v).is_absolute() or not Path(v).is_dir() for v in projects.values())):
         parser.error("Use distinct local checkouts and corresponding registered project IDs")
+    common = set()
+    for path in projects.values():
+        def root(mode):
+            return Path(subprocess.check_output(["git","-C",path,"rev-parse","--path-format=absolute",mode],
+                                                text=True,timeout=5).strip()).resolve(strict=True)
+        if root("--show-toplevel") != Path(path):
+            parser.error("Register canonical checkout roots")
+        common.add(root("--git-common-dir"))
+    if len(common) != len(projects):
+        parser.error("Use one binding per Git repository")
     cli = Path(profile["cli"])
     if not cli.is_absolute() or not cli.is_file() or not os.access(cli,os.X_OK):
         parser.error("Set an approved absolute T3 executable")
