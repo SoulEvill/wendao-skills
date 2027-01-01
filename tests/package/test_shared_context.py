@@ -54,6 +54,14 @@ class SharedContext(unittest.TestCase):
                 path = home / "workspace.json"
                 path.write_text(json.dumps(cfg), encoding="utf-8")
 
+                # Exercise registration as well as the reader. An explicit area has no path triggers.
+                check = subprocess.run(
+                    [sys.executable, "-IB", str(ROOT / "skills/wd-workspace/scripts/workspace.py"),
+                     "check", "--repo", str(home / "product"), "--project", cfg["project"]],
+                    env={k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "CONTEXT_"))},
+                    text=True, capture_output=True)
+                self.assertEqual(check.returncode, 0, check.stderr)
+
                 def read(*args, reject=False):
                     env = {k: v for k, v in os.environ.items()
                            if not k.startswith(("CONTEXT_", "GIT_"))}

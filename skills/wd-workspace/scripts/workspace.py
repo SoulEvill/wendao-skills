@@ -47,9 +47,9 @@ def portable(cfg, project):
     require("project" in cfg["areas"], "Missing default project area")
     if "git" in cfg["source"]:
         v1._path(cfg["source"]["git"])
-    for name, area in cfg["areas"].items():
+    # Empty path lists denote explicit-only selections in the installed reader.
+    for area in cfg["areas"].values():
         require(len(set(area["docs"])) <= v1.MAX_DOCUMENTS, "Single area over document limit")
-        require(name == "project" or area["on"], "Area has no routes")
 
 
 def binding(opts):

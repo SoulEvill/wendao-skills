@@ -24,7 +24,9 @@ all its linked worktrees use `workspace.service.json`, while `worker/` uses
 An unreadable, malformed, linked or mismatched entry stops selection.
 Never search for another map. All supplied fingerprint checks still apply.
 
-An area has an on list and nonempty docs list. A trailing slash matches descendants.
+An area has an on list and nonempty docs list. A non-project area with an empty
+on list is opt-in only. Select it by name with the context reader. No changed path
+can activate it. A trailing slash matches descendants.
 Other paths match exactly. No globs. A reader without paths uses project. With
 paths it selects only matching areas, in map order, and deduplicates documents.
 Choose Markdown or text files under packs/. No more than 12 per selection and
