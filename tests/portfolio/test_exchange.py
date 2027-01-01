@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
@@ -14,6 +15,21 @@ PIN = "abc1" * 10
 ITEM = dict(id="KIT-1", state="Waiting", held=False, revision=3, tags=["release-"+PIN])
 
 class Exchange(unittest.TestCase):
+    def test_private_pilot_examples(self):
+        """Check the actual paste table, without simulating a sender or an inbox."""
+        page = Path(__file__).resolve().parents[2] / "docs/requests/round-trip.md"
+        rows = re.findall(r"^\| *(\d+) *\| *`([^`\n]+)` *\| *`([^`\n]+)` *\| *$",
+                          page.read_text(encoding="utf-8"), re.MULTILINE)
+        self.assertEqual([number for number, _, _ in rows], ["1", "2", "3"])
+        label, _, run = rows[0][2].removesuffix(", attempt 1").partition(", run ")
+        self.assertTrue(label and run)
+        for number, acknowledgment, echo in rows:
+            self.assertEqual(echo, f"{label}, run {run}, attempt {number}")
+            self.assertIn(f'"{echo}"', acknowledgment)
+            for message in (acknowledgment, echo):
+                with self.assertRaises(ValueError):
+                    exchange.update(ITEM, message)
+
     def test_round_trip(self):
         for status in exchange.STATES:
             line = exchange.prepare(PIN, 1, status)

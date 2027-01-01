@@ -15,12 +15,13 @@ items may be declined or deferred. Do not send a report by default.
 | Request | Evidence |
 | --- | --- |
 | [COM-1 · Check read access and communication permissions](communication-check.md) | Observed source and four local permission decisions. No sending or setup. |
-| [COM-2 · Test a permitted acknowledgment](requests/round-trip.md) | One verified reply to a fresh sample from the publisher. |
-| [COM-5 · Test recipient-initiated support](requests/support.md) | A separately approved synthetic question gets an answer. |
+| [COM-2 · Acknowledge a notice privately](requests/round-trip.md) | The notice reader asks for an echo in the acknowledgment, then retrieves and verifies the publisher's reply for that attempt. The three-attempt pilot requires three consecutive matches. |
+| [COM-5 · Test recipient-initiated support](requests/support.md) | The reader asks a separately authorized synthetic support question and verifies the answer. |
 
-Start with COM-1. Neither subsequent exercise is automatic. Read-only access
-is a valid result. A closed issue, download or passing test cannot establish
-that another environment received or adopted a release.
+Start with COM-1. An authorized anonymous read is a valid result. COM-2 and
+COM-5 each require separate approval. Receipt alone cannot confirm a round
+trip. A local rehearsal, closed issue, download or passing test cannot
+establish that another environment received or adopted a release.
 
 ## Optional adoption requests
 
