@@ -295,19 +295,14 @@ def main():
         result["failures"]=views.annotate_from_profile(result["items"],args.profile)
     elif args.action=="roadmap":
         data=private_view(config)
-        spec=views.layout(args.profile)
-        data["roadmap"],data["failures"]=views.plan(data["items"],spec)
-        data["failures"].extend(views.annotate(data["items"],spec))
+        spec,data["failures"]=views.optional_layout(args.profile)
+        views.apply_layout(data,spec)
         print(views.report(data))
         return
     elif args.action in ("snapshot","html","status","repos"):
-        try:
-            spec=views.layout(args.profile)
-        except (ValueError,OSError,RuntimeError):
-            spec=None
+        spec,gaps=views.optional_layout(args.profile)
         v=snapshot(config,spec)
-        if spec is None:
-            v["failures"].append(views.ROADMAP_GAP)
+        v["failures"].extend(gaps)
         if args.action=="repos":
             print(views.repositories(v))
             return

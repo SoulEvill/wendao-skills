@@ -130,6 +130,53 @@ class LocationTests(unittest.TestCase):
             with self.assertRaises(json.JSONDecodeError):
                 read("status")
 
+    def test_bad_plan_preserves_safe_targets_and_utf8_output(self):
+        phase = dict(name="Check", items=["T-1"])
+        track = dict(name="Plan", goal="", phases=[phase])
+        for broken in (dict(tracks=[{}]), dict(tracks=[dict(track, name="\ud800")]),
+                       dict(tracks=[dict(track, phases=[dict(phase, note="\udfff")])]),
+                       dict(after={"T-1":["\ud800"]}), dict(related={"\udfff":["T-1"]})):
+            with self.subTest(broken=broken):
+                data = dict(items=[item("T-1")], projects=[], failures=[], generatedAt="sample")
+                views.enrich(data, dict(self.spec, **broken), {}, {})
+                for output in (views.report(data), dashboard.render(data), json.dumps(data, ensure_ascii=False)):
+                    output.encode("utf-8")
+                    for text in ("Tooling", "docs/setup.md", "Roadmap metadata unavailable"):
+                        self.assertIn(text, output)
+
+    def test_roadmap_uses_only_fresh_permitted_projection_on_layout_failure(self):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        profile = Path(root.name).resolve() / "profile"
+        with patch.object(wd, "select_home"), \
+             patch.object(wd, "scope", return_value="Feature") as scope, patch.object(wd, "call") as call, \
+             patch.object(sys, "argv", ["wd.py", "--profile", str(profile), "roadmap"]):
+            view = profile.with_name("view")
+            profile.write_text(json.dumps(dict(coordinator="Feature", view=str(view))))
+            profile.chmod(0o600)
+            data = dict(version=1, generatedAt=wd.now(), items=[item("T-1", "Decision")])
+            view.write_text(json.dumps(data))
+            view.chmod(0o600)
+            track = dict(name="\ud800", goal="", phases=[])
+            for broken in ("{", json.dumps(dict(version=1, tracks=[track], **self.spec))):
+                profile.with_name("wd-roadmap.json").write_text(broken)
+                with self.subTest(broken=broken), patch.object(sys, "stdout", new_callable=io.StringIO) as output:
+                    wd.main()
+                    report = output.getvalue()
+                    report.encode("utf-8")
+                    self.assertIn("T-1 · Decision · Improve behavior", report)
+                    self.assertIn("GAP · Roadmap metadata unavailable", report)
+                    if broken != "{":
+                        self.assertIn("docs/setup.md", report)
+            scope.return_value = "Worker"
+            with self.assertRaisesRegex(ValueError, "coordinator"):
+                wd.main()
+            scope.return_value = "Feature"
+            view.write_text(json.dumps(dict(data, generatedAt="2000-01-01T00:00:00Z")))
+            with self.assertRaisesRegex(ValueError, "Stale"):
+                wd.main()
+            call.assert_not_called()
+
     def test_lookup_keeps_multiple_targets_and_does_not_infer_from_project(self):
         rows = [item("T-1", "Done"), item("T-2")]
         gaps = views.annotate(rows, self.spec)
@@ -153,8 +200,13 @@ class LocationTests(unittest.TestCase):
                 self.assertIn(field, report)
 
     def test_unsafe_or_ambiguous_metadata_rejected(self):
+        row = item("T-1")
+        self.assertEqual(views.annotate([row], dict(self.spec, categories={"T":"\udfff"})),
+                         ["T-1 · invalid category"])
+        self.assertNotIn("category", row)
+        self.assertEqual(row["locations"], self.targets)
         for override in (dict(state="Done"), dict(component=""), dict(path="line\nbreak"),
-                         dict(repo=None), dict(skill=["unknown"])):
+                         dict(repo=None), dict(skill=["unknown"]), dict(path="\ud800")):
             with self.subTest(override=override):
                 items = [item("T-1"), item("T-2")]
                 gaps = views.annotate(items, {"locations":{"T-1":[dict(self.targets[0], **override)],

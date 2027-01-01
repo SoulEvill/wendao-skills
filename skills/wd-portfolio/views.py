@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import subprocess
 
-ROADMAP_GAP = "Roadmap metadata unavailable. Check the private wd-roadmap.json."
+ROADMAP_GAP = "Roadmap metadata unavailable for planning. Check the private wd-roadmap.json."
 
 DEFINITIONS = {
  "Inbox": "Captured idea. Scope and priority are undecided.",
@@ -32,6 +32,13 @@ def layout(profile):
     if not isinstance(value, dict) or value.get("version") != 1:
         raise ValueError("Unsupported roadmap layout version")
     return value
+
+
+def optional_layout(profile):
+    try:
+        return layout(profile), []
+    except (ValueError, OSError, RuntimeError):
+        return {}, [ROADMAP_GAP]
 
 
 def annotate(items, spec):
@@ -68,9 +75,8 @@ def annotate(items, spec):
 
 def annotate_from_profile(items, profile):
     # The optional map must not suppress a successful readback or the private view.
-    try:
-        spec = layout(profile)
-    except (ValueError, OSError, RuntimeError):
+    spec, gaps = optional_layout(profile)
+    if gaps:
         return ["Location map unavailable. Check the private roadmap layout."]
     return annotate(items, spec)
 
@@ -85,10 +91,30 @@ def target_lines(item):
         yield "    Target · {scope} · {repo} · {component} · ".format(**target)+skill+" · "+target["path"]
 
 
+def _text(value):
+    if not isinstance(value, str) or not value.isprintable():
+        raise ValueError("Invalid roadmap text")
+    return value
+
+
+def _list(value):
+    if not isinstance(value, list):
+        raise ValueError("Expected a roadmap list")
+    return value
+
+
+def _id_map(mapping):
+    for name, ids in mapping.items():
+        _text(name)
+        for key in _list(ids):
+            _text(key)
+    return mapping
+
+
 def plan(items, spec):
     rows = {x["id"]: x for x in items}
     tracks, seen, gaps = [], set(), []
-    after = spec.get("after", {})
+    after = _id_map(spec.get("after", {}))
     finished = set()
     def check(key, chain):
         if key in chain:
@@ -109,11 +135,12 @@ def plan(items, spec):
         blockers = [d for d in after.get(key, []) if d not in rows or rows[d]["held"] or rows[d]["state"]!="Done"]
         return dict(id=key, after=after.get(key, []), blockers=blockers, parent=row.get("parent",""))
 
-    for track in spec.get("tracks", []):
+    for track in _list(spec.get("tracks", [])):
         phases = []
-        for phase in track["phases"]:
+        for phase in _list(track["phases"]):
             cards = []
-            for key in phase["items"]:
+            for key in _list(phase["items"]):
+                _text(key)
                 if key in seen:
                     raise ValueError("Duplicate placement in roadmap")
                 seen.add(key)
@@ -121,9 +148,12 @@ def plan(items, spec):
                     cards.append(card(key))
                 else:
                     gaps.append("Missing roadmap item "+key)
-            phases.append(dict(name=phase["name"],note=phase.get("note",""),tasks=cards,
-                               proposed=not phase["items"],reference=phase.get("reference",False)))
-        tracks.append(dict(name=track["name"],goal=track["goal"],phases=phases))
+            reference = phase.get("reference", False)
+            if not isinstance(reference, bool):
+                raise ValueError("Invalid roadmap reference flag")
+            phases.append(dict(name=_text(phase["name"]),note=_text(phase.get("note","")),tasks=cards,
+                               proposed=not phase["items"],reference=reference))
+        tracks.append(dict(name=_text(track["name"]),goal=_text(track["goal"]),phases=phases))
     extra = sorted(rows.keys()-seen)
     if extra:
         tracks.append(dict(name="Unplaced",goal="New or unmapped outcomes stay visible.",
@@ -140,19 +170,22 @@ def checkout(path):
     return dict(branch=git("rev-parse","--abbrev-ref","HEAD"),head=git("rev-parse","--short=9","HEAD"))
 
 
-def enrich(view, spec, projects, listed):
+def apply_layout(view, spec):
+    """Keep exact item annotations independent of planning errors."""
     try:
-        for field in ("after", "related"):
-            for ids in spec.get(field, {}).values():
-                if not isinstance(ids, list) or not all(isinstance(key, str) for key in ids):
-                    raise ValueError("Expected a list of work IDs")
+        related = _id_map(spec.get("related", {}))
         view["roadmap"], gaps = plan(view["items"],spec)
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
-        spec = {}
-        view["roadmap"], gaps = plan(view["items"], spec)
+        related = {}
+        view["roadmap"], gaps = plan(view["items"], {})
         gaps.append(ROADMAP_GAP)
     view["failures"].extend(gaps)
     view["failures"].extend(annotate(view["items"], spec))
+    return related
+
+
+def enrich(view, spec, projects, listed):
+    related = apply_layout(view, spec)
     view["threadIndex"] = list(listed.values())
     summaries = {p["name"]:p for p in view["projects"]}
     for name,path in projects.items():
@@ -164,14 +197,13 @@ def enrich(view, spec, projects, listed):
             p.update(checkout(path))
         except (OSError, subprocess.SubprocessError):
             view["failures"].append(name+" · local revision unavailable")
-        related = spec.get("related",{}).get(name,[])
         ids = {}
         for row in view["items"]:
             if row["project"]==name:
                 ids[row["id"]]="Primary"
             elif any(t["project"]==name for t in row["threads"]):
                 ids[row["id"]]="Linked thread"
-            elif row["id"] in related:
+            elif row["id"] in related.get(name, []):
                 ids[row["id"]]="Related"
         p["outcomes"]=ids
     return view
