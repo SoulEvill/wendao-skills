@@ -35,6 +35,24 @@ enforce read permissions.
    remote revocations. No cached or current text confers permission to send. After a map change, review and re-pin. Roll back a
    bad update by reverting the accepted change in the destination repository.
 
+## Optional upstream recommendations
+
+Follow the [shared index](../packs/global/README.md) in an approved checkout.
+For a project that wants recommendations, review and copy only
+`packs/global/upstream-skills.md` at a specific commit into the receiving knowledge
+repository under the same path. Record the source commit in the receiving review.
+Register this entry inside `areas` and use `brief.py --area recommendations`.
+Skip this entry entirely on other projects. No support reply or installation is implied.
+
+```json
+{
+  "recommendations": {
+    "on": [],
+    "docs": ["packs/global/upstream-skills.md"]
+  }
+}
+```
+
 ## Optional shared support area
 
 Use the reviewed toolkit checkout or an approved mirror. Inspect

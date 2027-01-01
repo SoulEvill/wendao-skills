@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 BRIEF = ROOT / "skills/wd-project-context/scripts/brief.py"
 SUPPORT = "packs/global/support.md"
 POLICY = "packs/policy/support.md"
+FINDINGS = "packs/global/upstream-skills.md"
 
 
 def git(directory, *args):
@@ -37,6 +38,9 @@ class SharedContext(unittest.TestCase):
                          POLICY: f"{name} private policy. No outbound permission.",
                          "packs/project/readme.md": "ordinary review",
                          "work/note.md": "writer only"}
+                # One receiver adopts the optional notes. Its peer has only support.
+                if name == "west":
+                    files[FINDINGS] = (ROOT / FINDINGS).read_text(encoding="utf-8")
                 for filename, text in files.items():
                     dest = author / filename
                     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -51,6 +55,8 @@ class SharedContext(unittest.TestCase):
                        "source": {"git": "knowledge", "ref": "refs/heads/main"},
                        "areas": {"project": {"on": ["src/"], "docs": ["packs/project/readme.md"]},
                                  "support": {"on": [], "docs": [POLICY, SUPPORT]}}}
+                if name == "west":
+                    cfg["areas"]["recommendations"] = {"on": [], "docs": [FINDINGS]}
                 path = home / "workspace.json"
                 path.write_text(json.dumps(cfg), encoding="utf-8")
 
@@ -78,6 +84,11 @@ class SharedContext(unittest.TestCase):
                 read("--start", "same-name")
                 selected = read("--session", "same-name", "--area", "support")
                 self.assertEqual([d["text"] for d in selected["documents"]], [files[POLICY], files[SUPPORT]])
+                if name == "west":
+                    recommendations = read("--area", "recommendations")["documents"]
+                    self.assertEqual([d["text"] for d in recommendations], [files[FINDINGS]])
+                else:
+                    read("--area", "recommendations", reject=True)
                 read("--area", "unregistered", reject=True)
                 for opt in ("--changed", "--task", "--start"):
                     read("--area", "support", opt, "other", reject=True)

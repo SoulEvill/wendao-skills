@@ -15,7 +15,8 @@ on its own. To propose a fix, see [Contributing](CONTRIBUTING.md).
 For the optional T3 dashboard, see the [coordinator handoff](docs/coordination.md).
 Keep a separate profile and store in each environment.
 
-For separate personal and team knowledge, see [sharing guidance](docs/context-sharing.md).
+Read [shared guidance and upstream findings](packs/global/README.md) for updates.
+See [knowledge sharing](docs/context-sharing.md) for separate personal and team stores.
 
 ## Install
 
