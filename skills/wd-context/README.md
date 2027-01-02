@@ -18,6 +18,11 @@ The installed catalog is a snapshot. Updating it never changes an approved proje
 brief. Ask explicitly to compare published findings and local guidance. Keep
 private notes in the registered repository and working plans out of ordinary reviews.
 
+For a [private lesson packet](scripts/lesson.md), use `scripts/lesson.py review`
+to inspect the text, audience and destination locally. Import only the exact
+packet the owner approved. Keep the receipt for rollback. Import leaves Git
+and the registered routes unchanged.
+
 ## Install
 
 Run this from the root of the reviewed catalog checkout.
