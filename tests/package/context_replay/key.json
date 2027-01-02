@@ -1,0 +1,13 @@
+{
+  "01": ["continue",   ["screen", "export"], "fix screen"],
+  "02": ["continue",   ["export"],           "fix export"],
+  "03": ["ready",      [],                   "prepare review"],
+  "04": ["obsolete",   [],                   "report base fix"],
+  "05": ["overlap",    ["export"],           "confirm ownership"],
+  "06": ["continue",   ["export"],           "fix export"],
+  "07": ["ready",      [],                   "prepare review"],
+  "08": ["uncertain",  null,                 "recover handoff"],
+  "09": ["unverified", [],                   "verify head checks"],
+  "10": ["landed",     ["installation"],     "report installation gap"],
+  "11": ["hold",       [],                   "await owner"]
+}

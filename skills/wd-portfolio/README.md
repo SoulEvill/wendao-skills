@@ -225,6 +225,39 @@ Use an evidence report for the actual setting, document or change, the
 revision or deployment scope, and verification. Do not infer a publication
 or installation from a target label, checkout or branch name.
 
+## Dashboard freshness
+
+The offline HTML shows the host snapshot time and the management view time
+separately. The difference measures when each was generated. It cannot tell
+you whether their contents agree. A missing, stale, unsafe or unreadable
+projection leaves the view time unknown. Opening the export never updates it.
+
+To compare revisions, use the normal [report command](SKILL.md#write-protocol)
+with one observation per event. Identify the PR or target with the event and
+link. For example, this synthetic report records a passing CI run and a
+different squash commit. Installation and separate tests remain unknown.
+
+```json
+{"op":"report","id":"DOC-1","revision":5,"event":"pr4-check1","link":"https://example.org/pr/4","thread":"","summary":"WD-REV1 prHead=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ci=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ciResult=passed squash=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+```
+
+Start the summary with `WD-REV1` and separate fields with single spaces.
+Use each field at most once. Supply full 40-character lowercase Git commit
+IDs and omit unknowns. The work item's numeric revision is separate.
+
+| Field | Evidence to record |
+| --- | --- |
+| `prHead`, `reviewed` | Observed PR head and the exact commit reviewed |
+| `ci`, `ciResult` | Commit checked by CI and optional result of that run (`pending`, `passed`, `failed`, `cancelled`, `skipped`) |
+| `tested`, `reported`, `passed` | Commit actually tested, commit named in the test report and commit with an explicit passing result |
+| `squash`, `installed` | Squash merge commit and revision observed on the target host |
+
+The dashboard compares only fields in the same report. Include the relevant
+baselines again in a follow-up. A different squash commit is expected.
+Installation is compared with that commit. A match means the reported IDs
+agree. Check the linked evidence before relying on a result. Free text and
+malformed reports stay visible as text and supply no revision comparisons.
+
 ## Authority and concurrency
 
 The T3 store holds one item per ID and append-only evidence by event ID.

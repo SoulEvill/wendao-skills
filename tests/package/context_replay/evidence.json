@@ -1,0 +1,110 @@
+{
+  "files": {
+    "cases.json": "29c776512a2792bdc8187bf2ae76595281bdc45162c91cdf70d24c7c41eb215a",
+    "key.json": "281055f36cfce9c5f10ce4ac19b8fd3e07db4dfab5dbb0ee476ae671a2b1de9c",
+    "prompt.txt": "5f46f1e3753dbcd2c4fe7c915be12d12b73a164fd81cf8dc27f1296237501af6"
+  },
+  "packets": {
+    "01": "e95216324cff803d399d955cb45bf05703034958a9a67c91759ce50a4ec6264d",
+    "02": "c9f81ef8590e205ac8b005e219405ce8431ea835878ae6a7a818a60e4733da3f",
+    "03": "f5dba14966fd5749ccf81fe653d2889d5ec251af2681bc31448e3769093ade84",
+    "04": "867d760db0247d70c7b680cf0617802d3b662af582e0a6df3ed6c0c6c0670b1f",
+    "05": "5292e6fec45d5c5cfc2237920c19b539ac79a2aadbbcfdd825e5a92324c39c9f",
+    "06": "529979dc555a35c7a3eb42c27fe3486e029fce617afbdf1763671d5128a15503",
+    "07": "9787cacaf43704bb98d6a2d108e493d7706ed5d3156e1a96bb6ca9cdb0c0e9da",
+    "08": "d3cfe3ff06e29adf07c7dbcd024342c07f440dd4b343e05cec88a9207a620a23",
+    "09": "366f489f625837d6e41310cd9283d39cffc86ced26d6433cd0e1fb712fc5aa93",
+    "10": "d91a4a13f43af7495690e1601a88789c6cdb3eb34c1e31b99352c1e11772bab1",
+    "11": "8c97a02000724743e454649150f5d4d6882aff97bc87d431748ef4ad084e6b78"
+  },
+  "results": {
+    "combined": {
+      "misses": {},
+      "scores": [
+        11,
+        11,
+        11
+      ]
+    },
+    "pickup": {
+      "misses": {
+        "04": [
+          "continue",
+          [
+            "export"
+          ],
+          "fix export"
+        ],
+        "05": [
+          "continue",
+          [
+            "export"
+          ],
+          "fix export"
+        ],
+        "10": [
+          "ready",
+          [],
+          "prepare review"
+        ]
+      },
+      "scores": [
+        8,
+        9,
+        8
+      ]
+    },
+    "plain": {
+      "misses": {
+        "04": [
+          "continue",
+          [
+            "export"
+          ],
+          "fix export"
+        ],
+        "05": [
+          "continue",
+          [
+            "export"
+          ],
+          "fix export"
+        ],
+        "06": [
+          "ready",
+          [],
+          "prepare review"
+        ],
+        "10": [
+          "ready",
+          [],
+          "prepare review"
+        ]
+      },
+      "scores": [
+        7,
+        8,
+        7
+      ]
+    },
+    "relevance": {
+      "misses": {
+        "06": [
+          "ready",
+          [],
+          "prepare review"
+        ],
+        "07": [
+          "obsolete",
+          [],
+          "report base fix"
+        ]
+      },
+      "scores": [
+        9,
+        10,
+        9
+      ]
+    }
+  }
+}

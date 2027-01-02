@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
@@ -21,6 +22,7 @@ else:
     import dashboard, observe, views, exchange, install
 
 ROOT = "portfolio/v1/"
+ITEM_ID = re.compile(r"[A-Z][A-Z0-9-]{0,30}-[1-9][0-9]{0,10}")
 STATES = ("Decision","Active","Review","Waiting","Ready","Inbox","Parked","Done")
 
 
@@ -136,6 +138,26 @@ def records(config):
     return rows,facts
 
 
+def assignment_threads(steps):
+    """Keep usable links even if another step is malformed."""
+    if not isinstance(steps,list):
+        return [],False
+    ids=[]
+    complete=True
+    for step in steps:
+        if not isinstance(step,dict):
+            complete=False
+            continue
+        thread=step.get("threadId")
+        if thread is None:
+            continue
+        if not isinstance(thread,str) or not thread.strip():
+            complete=False
+            continue
+        ids.append(thread)
+    return ids,complete
+
+
 def snapshot(config,spec=None):
     rows,facts=records(config)
     if not rows:
@@ -144,29 +166,41 @@ def snapshot(config,spec=None):
     listed=dict(threads)
     # Outstanding reservations have no worker evidence until they return.
     in_flight=collections.defaultdict(list)
-    # Event names are unique per item. A retry is a different run and the
-    # coordinator must reconcile a failed attempt against its original revision.
+    # Closing an item or succeeding on a retry leaves earlier reservations
+    # unresolved until evidence matches the original item, revision and run.
     recorded={(k,str(f["revision"]),f["id"]) for k,xs in facts.items() for f in xs}
     prefix="portfolio-receipt/v1/assignment/"
     for entry in call(config,"store","list",prefix):
         run=entry["key"][len(prefix):]
         key,revision=entry["value"].rsplit("@",1)
-        if (key,revision,"assignment-"+run) in recorded or key not in rows or rows[key]["state"]=="Done":
+        if (key,revision,"assignment-"+run) in recorded or key not in rows:
             continue
+        reconciled=(key,revision,"reconciled-"+run) in recorded
+        attempt=run+"@"+revision
         try:
             info=call(config,"show",run)
-            status=info["run"]["status"]
-            outcome=info["run"].get("result")
-            rejected=(status=="completed" and isinstance(outcome,dict) and outcome.get("ok") is False)
-            if ((status in ("failed","cancelled") or rejected) and
-                    (key,revision,"reconciled-"+run) in recorded):
-                continue
-            in_flight[key].extend(s["threadId"] for s in info["steps"] if s.get("threadId"))
-            if status not in ("running","waiting"):
-                reason="rejected" if rejected else status
-                gaps.append(key+" · assignment without evidence · "+reason+" · "+run+"@"+revision)
-        except (ValueError,subprocess.SubprocessError,KeyError):
-            gaps.append(key+" · assignment unavailable")
+        except (OSError,ValueError,subprocess.SubprocessError,KeyError,TypeError):
+            info=None
+        details=info.get("run") if isinstance(info,dict) else None
+        status=details.get("status") if isinstance(details,dict) else None
+        mismatch=isinstance(details,dict) and details.get("runId",run)!=run
+        if mismatch or not isinstance(status,str) or not status.strip():
+            # An exact coordinator report survives missing history. A conflicting
+            # run identity still warrants a coverage warning.
+            if mismatch or not reconciled:
+                gaps.append(key+" · assignment unavailable · "+attempt)
+            continue
+        outcome=details.get("result")
+        rejected=(status=="completed" and isinstance(outcome,dict) and outcome.get("ok") is False)
+        if reconciled and (status in ("failed","cancelled") or rejected):
+            continue
+        if rows[key]["state"]=="Done" or status not in ("running","waiting"):
+            reason="rejected" if rejected else status
+            gaps.append(key+" · assignment without evidence · "+reason+" · "+attempt)
+        links,complete=assignment_threads(info.get("steps"))
+        in_flight[key].extend(links)
+        if not complete:
+            gaps.append(key+" · assignment steps unavailable · "+attempt)
     ids={e["thread"] for xs in facts.values() for e in xs}
     ids.update(t for ts in in_flight.values() for t in ts)
     ids.update(t for r in rows.values() for t in r["threads"])
@@ -217,6 +251,18 @@ def summary(view):
     for t in view["unlinked"]:
         lines.append("Unlinked · "+t["project"]+" · "+t["status"]+" "+t["link"])
     return "\n".join(lines)
+
+
+def valid_view_items(rows):
+    if not isinstance(rows, list) or not rows:
+        return False
+    seen = set()
+    for row in rows:
+        key = row.get("id") if isinstance(row, dict) else None
+        if not isinstance(key, str) or not ITEM_ID.fullmatch(key) or key in seen:
+            return False
+        seen.add(key)
+    return True
 
 
 def private_view(config):
@@ -273,8 +319,7 @@ def main():
             raise ValueError("Unverified reporting thread")
         if config.get("allowWorkerReports") is not True:
             raise ValueError("Return evidence to the coordinator")
-        import re
-        if not re.fullmatch(r"[A-Z][A-Z0-9-]{0,30}-[1-9][0-9]{0,10}",cmd["id"]):
+        if not ITEM_ID.fullmatch(cmd["id"]):
             raise ValueError("Invalid assignment ID")
         target=ROOT+"item/"+cmd["id"]
         matches=[e["value"] for e in call(config,"store","list",target) if e["key"]==target]
@@ -306,8 +351,26 @@ def main():
         if args.action=="repos":
             print(views.repositories(v))
             return
-        if args.action!="snapshot":
-            print(dashboard.render(v) if args.action=="html" else summary(v))
+        if args.action=="html":
+            # Only the timestamp crosses from the optional projection into the host report.
+            try:
+                path = Path(config["view"])
+                if (path.name == "wd-portfolio-view.json" and path.resolve() == path and path.is_file()
+                        and not (path.parent.stat().st_mode | path.stat().st_mode) & 0o077):
+                    # Use the duplicate-rejecting JSON reader in a single read of the changing file.
+                    projection = install.read_profile(path)
+                    stamp = projection["generatedAt"]
+                    age = dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(stamp)
+                    rows = projection["items"]
+                    if (type(projection["version"]) is int and projection["version"] == 1
+                            and -60 <= age.total_seconds() <= 7*3600 and valid_view_items(rows)):
+                        v["viewGeneratedAt"] = stamp
+            except (OSError, KeyError, ValueError, TypeError, AttributeError, RuntimeError, OverflowError):
+                pass  # Missing or unusable projection. The dashboard shows Unknown.
+            print(dashboard.render(v))
+            return
+        if args.action=="status":
+            print(summary(v))
             return
         result=v
     elif args.action=="get":
