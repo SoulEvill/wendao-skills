@@ -14,6 +14,8 @@ on its own. To propose a fix, see [Contributing](CONTRIBUTING.md).
 
 For the optional T3 dashboard, see the [coordinator handoff](docs/coordination.md).
 Keep a separate profile and store in each environment.
+The [optional T3 host kit](deploy/t3/README.md) stages the five skills and
+local launch commands together on a private POSIX host.
 
 [WD Context](skills/wd-context/README.md) includes an optional [shared guidance index](skills/wd-context/references/global/README.md).
 See [knowledge sharing](docs/context-sharing.md) for separate personal and team stores.
