@@ -20,13 +20,17 @@ class PortableTests(unittest.TestCase):
         self.home = Path(tmp.name)
 
     def test_each_installed_cli_can_explain_itself_without_site_packages(self):
-        for name, programs in (("wd-context", ("brief.py", "context.py")),
-                               ("wd-workspace", ("workspace.py",))):
+        for name, folder, programs in (
+            ("wd-context", "scripts", ("brief.py", "context.py", "lesson.py",
+                                       "export_lesson.py", "govern.py", "readback.py")),
+            ("wd-workspace", "scripts", ("workspace.py",)),
+            ("wd-portfolio", "", ("coverage.py", "pressure.py")),
+        ):
             copy = shutil.copytree(SKILLS / name, self.home / name)
             for program in programs:
                 with self.subTest(program=program):
                     run = subprocess.run(
-                        [sys.executable, "-IBS", copy / "scripts" / program, "--help"],
+                        [sys.executable, "-IBS", copy / folder / program, "--help"],
                         cwd=self.home, stdin=subprocess.DEVNULL, capture_output=True, timeout=10,
                     )
                     self.assertEqual(run.returncode, 0, run.stderr)

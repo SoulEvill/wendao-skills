@@ -15,9 +15,20 @@ import secrets
 import stat
 
 
-FIELDS = {"version", "id", "audience", "source", "revision", "observed", "expires", "scope", "lesson"}
+COMMON = {"version", "id", "audience", "observed", "expires", "scope", "lesson"}
+FIELDS = {1: COMMON | {"source", "revision"},
+          2: COMMON | {"source_type", "source_sha256", "document_name"}}
 LABEL = r"[a-z0-9][a-z0-9_-]{0,63}"
 LIMIT = 16384
+
+
+class Once(argparse.Action):
+    """Reject ambiguous inputs before any lesson file is read or changed."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest) is not None:
+            parser.error(f"supply {option_string} only once")
+        setattr(namespace, self.dest, values)
 
 
 def require(condition, message):
@@ -31,24 +42,42 @@ def unique(pairs):
     return result
 
 
-def validate(raw, audience, rollback):
+def decode(raw):
     try:
-        packet = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
+        return json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
     except (UnicodeError, json.JSONDecodeError, RecursionError):
         raise ValueError("expected a UTF-8 JSON packet") from None
-    require(isinstance(packet, dict) and set(packet) == FIELDS, "expected exactly the v1 fields")
-    require(type(packet["version"]) is int and packet["version"] == 1, "expected integer version 1")
-    for key in FIELDS - {"version"}:
+
+
+def validate(raw, audience, rollback=False):
+    packet = decode(raw)
+    require(isinstance(packet, dict) and "version" in packet, "expected v1 fields or v2 fields")
+    version = packet["version"]
+    require(type(version) is int and version in FIELDS, "expected integer version 1 or 2")
+    require(set(packet) == FIELDS[version], f"expected exactly the v{version} fields for this version")
+    for key in FIELDS[version] - {"version"}:
         value = packet[key]
         require(isinstance(value, str) and value.strip() and value.isprintable(),
                 f"expected single-line text for {key}")
     require(re.fullmatch(LABEL, packet["id"]), "invalid lesson id")
     require(re.fullmatch(LABEL, audience) and audience == packet["audience"], "wrong audience")
-    require(re.fullmatch(r"[\w-]+/[\w-][\w.-]*", packet["source"], re.ASCII), "expected source owner/repo")
-    revision = packet["revision"]
-    require(re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", revision) and revision.strip("0"),
-            "expected full nonzero revision")
-    observed, expires = (date.fromisoformat(packet[key]) for key in ("observed", "expires"))
+    if version == 1:
+        require(re.fullmatch(r"[\w-]+/[\w-][\w.-]*", packet["source"], re.ASCII),
+                "expected source owner/repo")
+        revision = packet["revision"]
+        require(re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", revision) and revision.strip("0"),
+                "expected full nonzero revision")
+    else:
+        require(packet["source_type"] == "markdown", "expected markdown source_type")
+        require(re.fullmatch(LABEL, packet["document_name"]), "expected logical document_name")
+        digest = packet["source_sha256"]
+        require(re.fullmatch(r"[a-f0-9]{64}", digest) and digest.strip("0"),
+                "expected full nonzero source_sha256")
+    try:
+        observed, expires = (date.fromisoformat(packet[key]) for key in ("observed", "expires"))
+    except ValueError:
+        # Parser diagnostics can include the full private field.
+        raise ValueError("invalid calendar day, use YYYY-MM-DD dates") from None
     require(str(observed) == packet["observed"] and str(expires) == packet["expires"],
             "use YYYY-MM-DD dates")
     today = datetime.now(timezone.utc).date()
@@ -140,19 +169,21 @@ def run(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False,
-                                     epilog="POSIX only. See lesson.md for the v1 schema and examples.")
+                                     epilog="POSIX only. See lesson.md for v1 and v2 examples.")
     actions = parser.add_subparsers(dest="action", required=True)
     for action, help_text in (("review", "inspect untrusted data and packet digest without writing"),
                               ("import", "create one reviewed Markdown file"),
                               ("rollback", "remove only the unchanged import")):
         command = actions.add_parser(action, help=help_text, allow_abbrev=False)
         command.add_argument("packet", type=Path, help="absolute path to a private JSON packet")
-        command.add_argument("--store", required=True, type=Path, help="absolute private directory (0700)")
-        command.add_argument("--audience", required=True, help="expected private audience label")
+        command.add_argument("--store", action=Once, required=True, type=Path,
+                             help="absolute private directory (0700)")
+        command.add_argument("--audience", action=Once, required=True, help="expected private audience label")
         if action == "import":
-            command.add_argument("--reviewed-sha256", required=True, help="owner-approved review digest")
+            command.add_argument("--reviewed-sha256", action=Once, required=True,
+                                 help="owner-approved review digest")
         if action == "rollback":
-            command.add_argument("--receipt", required=True, help="receipt from the original import")
+            command.add_argument("--receipt", action=Once, required=True, help="receipt from the original import")
     args = parser.parse_args()
     if os.name != "posix":
         parser.error("requires POSIX file operations")

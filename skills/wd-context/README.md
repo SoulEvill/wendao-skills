@@ -18,10 +18,19 @@ The installed catalog is a snapshot. Updating it never changes an approved proje
 brief. Ask explicitly to compare published findings and local guidance. Keep
 private notes in the registered repository and working plans out of ordinary reviews.
 
-For a [private lesson packet](scripts/lesson.md), use `scripts/lesson.py review`
-to inspect the text, audience and destination locally. Import only the exact
-packet the owner approved. Keep the receipt for rollback. Import leaves Git
-and the registered routes unchanged.
+## Private lessons
+
+Use `scripts/lesson.py review` to inspect a [packet](scripts/lesson.md) locally.
+Version 1 cites a Git revision. Version 2 cites Markdown by digest. The
+[exporter](scripts/export_lesson.md) checks a fixed synthetic template and
+the input digests. A reviewer must verify every claim against the actual
+synthetic source. All permissions in the example are fictional.
+
+Check [owner decisions](scripts/govern.md) for adoption, replacement or
+retirement without applying them. Confirm the audience and destination and
+import only the exact packet the owner approved. Keep the receipt for
+[readback on each host or mount](scripts/readback.md) and rollback.
+Import leaves Git and the registered routes unchanged.
 
 ## Install
 

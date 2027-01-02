@@ -17,6 +17,8 @@ For these checks use the supplied private evidence without opening live status.
 Report missing inputs and stop if the evidence conflicts.
 
 - For [owner catch-up](catchup.md), use the owner's explicit checkpoint and a full saved `snapshot`. Report current holds and decisions even if older. Never advance the checkpoint.
+- For [capacity and decisions](pressure.md), separate board counts from observed thread activity. A link cannot prove execution.
+- For [target coverage](coverage.md), compare mapped locations with reported targets in the full snapshot. Flag gaps even after closure and verify delivery separately.
 - For [intake](intake.md), compare the proposal across projects. Resolve duplicate outcomes and ambiguous names before creating work.
 - For [readiness](ready.md), verify prerequisite chains, holds, owner availability and capacity. A planning result reserves no work.
 - For [writer conflicts](writers.md), include paused attempts and retries. Escalate unresolved overlaps or stalls without reclaiming work.
