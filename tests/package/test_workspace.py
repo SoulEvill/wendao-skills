@@ -47,6 +47,7 @@ class WorkspaceTests(unittest.TestCase):
         self.cases = self.tool / "assets/routes.json"
         self.map = home / "workspace.json"
         self.named = home / "workspace.service.json"
+        self.pin = home / "workspace.service.json.sha256"
         self.app = home / "service"
         self.notes = home / "knowledge"
         for repo in (self.app, self.notes):
@@ -222,6 +223,193 @@ class WorkspaceTests(unittest.TestCase):
         self.map.write_bytes(self.raw)
         self.read("--preview")
         self.call("--expect-map", "0"*64, reader=True, fail=True)
+
+    def test_primary_pin_follows_worktree_across_homes_and_overrides(self):
+        self.init()
+        linked = self.home / "trees/feature"
+        git(self.app, "worktree", "add", "-q", "--detach", str(linked))
+        provider = self.home / "provider"
+        provider.mkdir()
+        self.env["HOME"] = str(provider)
+        self.pin.write_text(self.sha + "\n")
+        self.pin.chmod(0o600)
+        override = self.home / "alternate.json"
+        raw = self.raw.replace(b'"knowledge"', b'"missing"')
+        override.write_bytes(raw)
+        other = hashlib.sha256(raw).hexdigest()
+        for fake in (linked / self.pin.name, provider / self.pin.name,
+                     linked.parent / "workspace.feature.json.sha256", self.home / "alternate.json.sha256"):
+            fake.write_text(other + "\n")
+            fake.chmod(0o600)
+        direct = self.call("--json", "--workspace", self.map, cwd=linked, reader=True)
+        self.assertEqual(direct["revision"], self.rev)
+        self.assertNotIn("changed", direct)
+        error = self.call("--workspace", override, cwd=linked, reader=True, fail=True)
+        self.assertIn(b"fingerprint", error)
+        for reader, args in ((True, ()), (True, ("--start", "blocked")),
+                             (True, ("--preview",)), (False, ("check", *self.project))):
+            with self.subTest(args=args):
+                error = self.call(*args, "--workspace", override, "--expect-map", other,
+                                  reader=reader, cwd=linked, fail=True)
+                self.assertIn(b"fingerprint", error)
+        self.env.update(CONTEXT_WORKSPACE=str(override), CONTEXT_EXPECT_MAP=other)
+        self.assertIn(b"fingerprint", self.call(reader=True, fail=True))
+        self.assertFalse((self.home / ".local").exists())
+
+    def test_primary_pin_requires_one_private_regular_digest(self):
+        self.init()
+        self.pin.mkdir()
+        self.call("--preview", reader=True, fail=True)
+        self.pin.rmdir()
+        target = self.app / "proposed"
+        target.write_text(self.sha)
+        target.chmod(0o600)
+        for src in (target, "dangling"):
+            self.pin.symlink_to(src)
+            self.call("--preview", reader=True, fail=True)
+            self.pin.unlink()
+        os.link(target, self.pin)
+        self.call("check", *self.project, fail=True)
+        self.pin.unlink()
+        self.pin.write_text(self.sha)
+        self.pin.chmod(0o644)
+        self.call("--preview", reader=True, fail=True)
+        self.pin.chmod(0o600)
+        for bad in ("", self.sha.upper(), self.sha[:-1], " " + self.sha, self.sha + "\r\n",
+                    self.sha + "\n" + self.sha):
+            self.pin.write_bytes(bad.encode())
+            self.call("--preview", reader=True, fail=True)
+        self.pin.write_text(self.sha)
+        self.pin.chmod(0o400)
+        self.read("--preview")
+
+    def test_primary_pin_in_private_parent_is_untracked(self):
+        git(self.home, "init", "-qb", "main")
+        self.named.write_bytes(self.raw)
+        self.pin.write_text(self.sha)
+        self.pin.chmod(0o600)
+        self.read("--preview")
+        put(self.home, ".gitignore", "workspace.*\n")
+        git(self.home, "add", ".gitignore")
+        git(self.home, "commit", "-qm", "private operator layout")
+        linked = self.home / "trees/nested/feature"
+        git(self.app, "worktree", "add", "-q", "--detach", str(linked))
+        provider = self.home / "provider"
+        provider.mkdir()
+        for home in (self.home, provider):
+            self.env["HOME"] = str(home)
+            for repo in (self.app, linked / "evaluation/simulator"):
+                with self.subTest(home=home.name, repo=repo.name):
+                    self.assertEqual(self.call("--json", cwd=repo, reader=True)["revision"], self.rev)
+                    self.assertEqual(self.call("check", *self.project, cwd=repo)["workspace_sha256"],
+                                     self.sha)
+        git(self.home, "add", "-f", "--", self.pin.name)
+        self.assertIn(b"untracked", self.call("--preview", cwd=linked, reader=True, fail=True))
+        git(self.home, "commit", "-qm", "tracked pin")
+        self.assertIn(b"untracked", self.call("--json", cwd=linked, reader=True, fail=True))
+        git(self.home, "rm", "--cached", "--", self.pin.name)
+        self.assertIn(b"untracked", self.call("check", *self.project, fail=True))
+
+    def test_primary_pin_rejects_linked_parent(self):
+        linked = self.home / "other-tree"
+        git(self.notes, "worktree", "add", "-q", "--detach", str(linked))
+        app = self.app.rename(linked / self.app.name)
+        (linked / self.named.name).write_bytes(self.raw)
+        pin = linked / self.pin.name
+        pin.write_text(self.sha)
+        pin.chmod(0o600)
+        self.assertIn(b"linked Git", self.call("--preview", cwd=app, reader=True, fail=True))
+
+    def test_primary_pin_rejects_enclosing_product_checkout(self):
+        git(self.home, "init", "-qb", "main")
+        nested = self.home / "nested"
+        nested.mkdir()
+        app = self.app.rename(nested / self.app.name)
+        self.notes.rename(nested / self.notes.name)
+        (nested / self.named.name).write_bytes(self.raw)
+        self.assertEqual(self.call("--json", cwd=app, reader=True)["revision"], self.rev)
+        pin = nested / self.pin.name
+        pin.write_text(self.sha)
+        pin.chmod(0o600)
+        self.assertIn(b"outside Git", self.call("--preview", cwd=app, reader=True, fail=True))
+        git(nested, "init", "-qb", "main")
+        self.assertIn(b"outside Git", self.call("check", *self.project, cwd=app, fail=True))
+
+    def test_primary_pin_and_session_must_agree(self):
+        self.named.write_bytes(self.raw)
+        self.pin.write_text(self.sha)
+        self.pin.chmod(0o600)
+        self.call("--start", "old", reader=True)
+        self.named.write_bytes(self.raw + b" ")
+        self.assertIn(b"fingerprint", self.call(reader=True, fail=True))
+        self.pin.write_text(hashlib.sha256(self.named.read_bytes()).hexdigest())
+        self.assertIn(b"map changed", self.call("--session", "old", reader=True, fail=True))
+        self.assertIn(b"fingerprint", self.call("--expect-map", self.sha, reader=True, fail=True))
+        self.env["CONTEXT_EXPECT_MAP"] = self.sha
+        self.assertIn(b"fingerprint", self.call(reader=True, fail=True))
+
+    def test_stable_assignment_slot_replays_each_committed_note(self):
+        self.init()
+        self.pin.write_text(self.sha)
+        self.pin.chmod(0o600)
+        first = self.read("--start", "job-a", "--task", "assignment")
+        put(self.notes, "work/tickets/assignment.md", "PRIVATE_NEXT")
+        latest = commit(self.notes, "next assignment")
+        second = self.read("--start", "job-b", "--task", "assignment")
+        self.assertEqual((first["revision"], second["revision"]), (self.rev, latest))
+        for receipt, body in ((first, "PRIVATE_WRITER"), (second, "PRIVATE_NEXT")):
+            args = ("--session", receipt["session"])
+            writer = self.read(*args, "--resume")
+            self.assertEqual(writer["workspace_sha256"], self.sha)
+            self.assertEqual(writer["revision"], receipt["revision"])
+            self.assertEqual(writer["documents"][-1]["text"], body)
+            self.assertNotIn("PRIVATE_", str(self.read(*args)))
+        self.assertEqual(self.map.read_bytes(), self.raw)
+
+    def test_compare_only_registered_public_topics_at_local_ref(self):
+        cfg = json.loads(self.raw)
+        support = "packs/global/support.md"
+        findings = "packs/global/upstream-skills.md"
+        cfg["areas"]["support"] = {"on": [], "docs": ["packs/policy/support.md", support]}
+        cfg["areas"]["recommendations"] = {"on": [], "docs": [findings]}
+        self.map.write_text(json.dumps(cfg))
+        topics = self.reader.parents[1] / "references/global"
+        public = (topics / "support.md").read_bytes()
+        put(self.notes, "packs/policy/support.md", "PRIVATE_POLICY")
+        put(self.notes, support, "PRIVATE_CHANGED")
+        changed = commit(self.notes, "local adaptation")
+        (self.notes / support).write_bytes(public)
+        args = ("--compare-public", "support")
+        result = self.call(*args, reader=True)
+        self.assertEqual(result, dict(area="support", revision=changed, status="changed",
+                                      public_sha256=hashlib.sha256(public).hexdigest(),
+                                      accepted_sha256=hashlib.sha256(b"PRIVATE_CHANGED").hexdigest()))
+        missing = self.call("--compare-public", "recommendations", reader=True)
+        self.assertEqual(missing["status"], "missing")
+        self.assertIsNone(missing["accepted_sha256"])
+        (self.notes / findings).write_bytes((topics / "upstream-skills.md").read_bytes())
+        accepted = commit(self.notes, "adopt both")
+        for area in ("support", "recommendations"):
+            report = self.call("--compare-public", area, reader=True)
+            self.assertEqual((report["revision"], report["status"]), (accepted, "identical"))
+            self.assertEqual(report["public_sha256"], report["accepted_sha256"])
+        for extra in (("--session", "old"), ("--revision", changed), ("--task", "assignment"),
+                      ("--start", "no"), ("--preview",), ("--changed", APP)):
+            self.call(*args, *extra, reader=True, fail=True)
+        self.assertFalse((self.home / ".local").exists())
+        self.assertEqual(git(self.notes, "status", "--porcelain"), "")
+        self.assertIn(b"fingerprint", self.call(*args, "--expect-map", "0"*64, reader=True, fail=True))
+        (self.notes / support).unlink()
+        (self.notes / support).symlink_to("../policy/support.md")
+        commit(self.notes, "link to private policy")
+        self.assertIn(b"regular file", self.call(*args, reader=True, fail=True))
+        cfg["areas"]["support"]["docs"] = [TERMS]
+        self.map.write_text(json.dumps(cfg))
+        self.assertIn(b"explicit-only", self.call(*args, reader=True, fail=True))
+        cfg["source"] = {"github": "example/knowledge", "ref": "main"}
+        self.map.write_text(json.dumps(cfg))
+        error = self.call("--compare-public", "recommendations", reader=True, fail=True)
+        self.assertIn(b"local Git", error)
 
     def test_shallow_history_is_not_a_complete_comparison(self):
         self.init()

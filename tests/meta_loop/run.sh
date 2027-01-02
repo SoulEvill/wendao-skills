@@ -644,6 +644,7 @@ check "and the lock is released after each command" test ! -e "$HOME/.meta-skill
 
 # Feedback ids are unique across skills, even when logged at the same moment.
 check "workspace lock excludes overlapping writers and protects successors" "$SH" "$REPO/tests/meta_loop/locking.sh"
+check "installer releases stay feedback-only across upgrades, drift and rollback" "$SH" "$REPO/tests/meta_loop/managed.sh"
 mkdir "$HOME/.meta-skill-loop/lock"
 : > "$HOME/.meta-skill-loop/lock/held"
 : > "$HOME/.meta-skill-loop/lock/owner.999999"

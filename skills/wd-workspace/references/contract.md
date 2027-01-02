@@ -24,6 +24,34 @@ all its linked worktrees use `workspace.service.json`, while `worker/` uses
 An unreadable, malformed, linked or mismatched entry stops selection.
 Never search for another map. All supplied fingerprint checks still apply.
 
+## Optional managed map pin
+
+On POSIX the operator can place `workspace.service.json.sha256` beside the
+primary `service/` checkout in a trusted parent. Use a regular file owned by
+the reader's effective user, mode 0400 or 0600, with no links. Store exactly
+the 64 lowercase hex digits of the independently approved map SHA-256 with
+an optional final LF. Protect the parent and pin against edits and deletion.
+Only absence disables this check. On systems without POSIX ownership checks,
+leave the file absent and use the launcher's digest controls.
+
+The parent may itself be the root of a dedicated private operator repository
+with its own `.git` directory. The owner may version the trusted map JSON
+there. The pin must always remain untracked. Both tools
+reject a pin in the index or HEAD, a linked worktree as the parent, or any
+further enclosing checkout. The operator must verify the parent's purpose,
+privacy and access controls. Never use a product repository as that parent.
+
+Both tools derive this one location from the primary, even for `workspace.json`,
+linked worktrees, different home directories and explicit map overrides.
+The pin, supplied flag, environment digest and any session must all agree.
+Review still requires its explicit digest. Verify with `check` and the intended
+reader after provisioning. For rotation, pause readers, review the new bytes
+and location independently, replace the pin and launcher digest together,
+recheck and start fresh sessions. A digest covers bytes only. Protect map
+paths, Git registration, tools and repository access separately.
+
+## Areas and tasks
+
 An area has an on list and nonempty docs list. A non-project area with an empty
 on list is opt-in only. Select it by name with the context reader. No changed path
 can activate it. A trailing slash matches descendants.
@@ -32,9 +60,10 @@ paths it selects only matching areas, in map order, and deduplicates documents.
 Choose Markdown or text files under packs/. No more than 12 per selection and
 32 KiB in total. Tasks are optional and point into work/. Use work/tracking/
 for a live roadmap and work/tickets/ for short-lived plans. Neither is a
-default reviewer source. Use an explicit roadmap task for status. When a task
-ends, record durable conclusions separately, remove the binding on a planned
-map rollover, then retire the working note under the owner's retention policy.
+default reviewer source. Use an explicit roadmap task for status. Reuse a
+stable assignment slot by committing its next note and pinning a fresh named
+session before another update. Always resume the slot with the assigned session
+name. Retire unused bindings on a planned map rollover.
 Removal does not erase Git history, old pins or past messages.
 
 ## Registration

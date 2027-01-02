@@ -37,7 +37,7 @@ Capture one piece of feedback about a skill as an entry, then get back to what t
 4. **Log it.** Pipe the body to `msl feedback add` with the title, severity, and `--tool` (the agent you're running in: `cursor`, `codex`, `claude-code`, or another name):
 
    ```sh
-   ~/.meta-skill-loop/bin/msl feedback add pr-review -t "Buries the real bug under style nits" --severity P2 --tool cursor --session none <<'EOF'
+   msl feedback add pr-review -t "Buries the real bug under style nits" --severity P2 --tool cursor --session none <<'EOF'
    ## Asked
    "review PR 482"
 
@@ -55,7 +55,7 @@ Capture one piece of feedback about a skill as an entry, then get back to what t
    EOF
    ```
 
-   msl records which version of the skill the feedback is about. If it's about an earlier version (for example, a change the user just undid), add `--version vN`.
+   For `feedback-only` skills, msl records the active installer commit automatically. Stop on drift and leave repair to the installer. For editable skills, use `--version vN` to refer to an earlier version.
 
 5. **Confirm and continue.** Report the entry ID, skill and whether the command actually saved a conversation copy. If the user also wants the current task redone, do it now.
 
@@ -64,5 +64,5 @@ Capture one piece of feedback about a skill as an entry, then get back to what t
 - Log one entry per distinct problem. If the user gives several unrelated complaints, log several entries.
 - If the same problem was already logged (`msl feedback list <name>`), log it anyway, since the user asked and a repeat shows a pattern, and mention the earlier entry's id.
 - If writing is blocked (a sandbox, or a permission prompt the user declines), show the full `msl feedback add …` command so the user can run it.
-- Don't fix the skill here, even if the fix looks obvious. Suggest "refine <skill>" instead.
+- Don't fix the skill here. Suggest "refine <skill>" only for editable skills.
 - Log only what the user asked you to log, and don't suggest logging anything else.

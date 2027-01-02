@@ -13,7 +13,34 @@ import tempfile
 import subprocess
 
 
-def definition(projects, model=None, pulse=False, limit=2, view=None):
+_UNSET = object()
+
+
+def generation_offset(value):
+    if value is _UNSET:
+        return 0
+    if type(value) is not int or not 1 <= value <= 999999:
+        raise ValueError("workflowGeneration must be an integer from 1 to 999999")
+    # Reserve the last three digits for the public workflow version.
+    return value * 1000
+
+
+def read_profile(path):
+    def unique(pairs):
+        data = dict(pairs)
+        if len(data) != len(pairs):
+            raise ValueError("Duplicate profile key")
+        return data
+
+    profile = json.loads(path.read_text(), object_pairs_hook=unique)
+    if not isinstance(profile, dict):
+        raise ValueError("Expected a profile object")
+    generation_offset(profile.get("workflowGeneration", _UNSET))
+    return profile
+
+
+def definition(projects, model=None, pulse=False, limit=2, view=None, *, generation=_UNSET):
+    offset = generation_offset(generation)
     if not all(isinstance(p, str) and re.fullmatch(r"[A-Za-z0-9_:-]{1,150}", p) for p in projects.values()):
         raise ValueError("use T3 project IDs, never paths")
     if type(limit) is not int or not 1 <= limit <= 100:
@@ -25,6 +52,13 @@ def definition(projects, model=None, pulse=False, limit=2, view=None):
         if path.parent.stat().st_mode & 0o077:
             raise ValueError("Projection directory must be owner-only")
     source = Path(__file__).with_name("wd-portfolio.ts").read_text(encoding="utf-8")
+    for name in ("wd-portfolio", "wd-assignment", "wd-pulse"):
+        header = re.escape(f'workflow("{name}",{{version:')
+        source, count = re.subn(
+            "^(" + header + r")([1-9][0-9]{0,2}),",
+            lambda match: f"{match[1]}{offset + int(match[2])},", source, flags=re.MULTILINE)
+        if count != 1:
+            raise ValueError(f"Expected one {name} header with public version 1 through 999")
     return (source.replace("/*PRIVATE_VIEW*/null",json.dumps(view)).replace("/*REGISTERED_PROJECTS*/{}", json.dumps(projects, sort_keys=True))
             .replace("/*WIP_LIMIT*/2", str(limit))
             .replace("/*PULSE*/[]", '[every("6 hours")]' if pulse else '[]')
@@ -39,7 +73,8 @@ def verify_definition(profile, *, required=True):
         raise ValueError("use a trusted absolute workflow directory")
     path = dest / "wd-portfolio.ts"
     data = definition(profile["bindings"], profile.get("model"), profile.get("pulse") is True,
-                      profile.get("limit", 2), profile.get("view"))
+                      profile.get("limit", 2), profile.get("view"),
+                      generation=profile.get("workflowGeneration", _UNSET))
     if path.is_symlink():
         raise ValueError("refuse workflow symlink")
     if path.exists():
@@ -71,7 +106,10 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.profile.resolve()!=Path(os.path.abspath(args.profile)) or args.profile.stat().st_mode & 0o077:
         parser.error("Use an owner-only local profile at a canonical path")
-    profile = json.loads(args.profile.read_text())
+    try:
+        profile = read_profile(args.profile)
+    except ValueError as error:
+        parser.error(str(error))
     home = Path(profile["home"])
     if (not home.is_absolute() or home.resolve()!=home or not home.is_dir()
             or os.environ.get("T3CODE_HOME") and Path(os.environ["T3CODE_HOME"]).resolve()!=home):

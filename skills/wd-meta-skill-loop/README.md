@@ -45,6 +45,31 @@ After resolving the write error, repair each affected entry with
 `msl feedback mark <fb-id> applied --fixed-in vN` for a confirmed fix or
 `msl feedback mark <fb-id> open` for a confirmed undo.
 
+## Installer-managed releases
+
+An agent can sign in under one `HOME` and discover skills in another.
+Use the operator-approved discovery profile for each msl command only.
+For the T3 kit, with `ROOT` set to the approved host root, run
+
+```sh
+profile="$ROOT/.local/home"
+HOME="$profile" bash "$profile/.agents/skills/wd-meta-skill-loop/scripts/msl" init
+HOME="$profile" "$profile/.meta-skill-loop/bin/msl" add wd-context
+HOME="$profile" "$profile/.meta-skill-loop/bin/msl" status wd-context
+```
+
+Use explicit profile paths because the calling shell expands `~` and `$HOME`
+before it applies the override. Leave the provider's login, environment and
+credentials unchanged. Keep any `MSL_HOME` override private to that profile.
+
+Register by name as above or pass `"$profile/.agents/skills/wd-context"` to
+`add`. The installer owns client links and release changes. Each feedback
+entry keeps the active commit, release path and content fingerprint across
+upgrades and rollbacks. Use `msl feedback list wd-context --all` for history.
+If the links or previously seen contents drift,
+have the installer verify the deployment. For an old editable registration,
+archive it with `msl remove wd-context` before registering again.
+
 ## Checking and taking updates
 
 For a managed `skills-cli` skill, run `bash scripts/msl update <name> --check`

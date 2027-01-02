@@ -31,10 +31,21 @@ The reader uses Python 3.9+ and Git. It has no Python package dependencies.
 The optional GitHub adapter requires an authenticated `gh` on the host.
 Keep one installation per profile. Retire any pilot installation at cutover.
 
-For managed hosts, pin the approved map using `CONTEXT_EXPECT_MAP` or
-`--expect-map SHA256` before any source access. A pinned read includes
-`changed`, the canonical set of requested paths. Ordinary unpinned v1 output
-is unchanged. A read-only map parent can use `CONTEXT_SESSION_DIR` pointing
+For managed POSIX hosts the operator can put `workspace.store.json.sha256`
+beside the primary `store/` checkout. A dedicated private Git repository
+may be the immediate parent. The owner may version the trusted map JSON
+there. The pin must always remain untracked. The reader
+rejects pins in its index or HEAD, linked parents and enclosing checkouts.
+The operator must verify the parent's privacy and purpose. Use a single
+regular file without links, owned by the reader, mode 0400 or 0600. Supply
+the independently approved map digest as 64 lowercase hex digits with an
+optional LF. Protect this location. Only an absent file skips this check.
+Neither a different home nor a map override changes where the reader looks.
+Any `CONTEXT_EXPECT_MAP`, `--expect-map SHA256` and session must agree.
+The flag or environment variable also requests `changed`, the canonical
+set of requested paths. The file alone preserves ordinary v1 output.
+
+A read-only map parent can use `CONTEXT_SESSION_DIR` pointing
 to a pre-created, private absolute directory outside the product and knowledge
 repositories (mode 0700 on POSIX). Keep the map location fixed between reads.
 The host must protect these settings and the map. A reader cannot grant or
@@ -79,7 +90,9 @@ areas. A trailing slash matches descendants. Put shared rules in every area
 that needs them. Unmatched paths return a gap. The tool reads committed content
 only and never pulls from a remote automatically. Keep stable guidance in
 `packs/` and short-lived assignments in `work/`. Use Git review to update shared
-rules. Unmap a closed assignment and start a new session after a map change.
+rules. Reuse a stable task by committing the next note and starting a new
+named session before the next update. Always resume a task slot with its
+assigned session name. Retire unused bindings at a map change.
 
 ## Try a handoff
 

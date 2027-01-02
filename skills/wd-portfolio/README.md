@@ -1,6 +1,6 @@
 # T3 portfolio
 
-Version 1 records, version 2 workflow definitions. Tested on T3 Code 0.1.18.
+Version 1 records, version 2 workflow definitions by default. Tested on T3 Code 0.1.18.
 Use the portable folder with a separate approved profile per server. No dependency
 on Jira, a particular repository host, a personal account or mobile connectivity.
 
@@ -10,8 +10,27 @@ on Jira, a particular repository host, a personal account or mobile connectivity
 and rejects a different one. Before starting a workflow, `wd.py` compares the
 installed file with the selected release rendered for the profile. If the
 definition is missing or differs, it stops before submitting. Read-only status
-remains available. This check covers the file on disk. It cannot confirm what
-the server has loaded or suspend a scheduled run.
+remains available with a valid profile. This check covers the file on disk.
+It cannot confirm what the server has loaded or suspend a scheduled run.
+
+Each T3 home owns its deployment history. Omit `workflowGeneration` to keep
+the original v2 file byte for byte. For a local change to bindings, model,
+pulse, view or limit, set `"workflowGeneration": 1` in the private profile
+if this is the first generation. Use this release's installer and helper
+together. Earlier copies ignore the field. Follow the
+[drain procedure](#change-a-workflow-and-roll-back) for every switch.
+
+Use a JSON integer from 1 through 999999. All three workflows use
+`1000 × workflowGeneration + public version`. Generation 1 makes v2 into
+v1002 and generation 2 makes it v2002. Public versions 1 through 999 occupy
+the last three digits, so a future public v3 stays distinct. Store keys,
+receipts and the projection remain v1.
+
+Record the highest generation used in each home privately. For each new
+rendering, including a source upgrade after opting in, choose a higher
+generation than any used there, even after rollback. Never reuse a workflow
+version for different bytes or reset the counter. Check previous deployments
+for collisions before opting in. The installer cannot check deployment history.
 
 ## Change a workflow and roll back
 
@@ -22,9 +41,8 @@ same run to finish. A visible question alone does not prove it can proceed.
 
 1. Rehearse both directions on a disposable home with synthetic data. Keep the
    previous reviewed folder, private profile and exact rendered file together
-   outside workflow discovery. For changes to bindings, model, pulse, view or
-   limits, review a release that bumps each affected workflow's `version` in
-   `wd-portfolio.ts`. A profile change alone does not bump it. Require compatible
+   outside workflow discovery. Review the candidate source, profile and
+   rendered versions for all three workflows. Require compatible
    record and receipt formats in both directions. Stop for a separate migration
    if either release cannot read the other's writes.
 2. Freeze submissions on the approved host. T3 0.1.18 has no `--status queued`
@@ -59,13 +77,13 @@ same run to finish. A visible question alone does not prove it can proceed.
    the old behavior and every record added since upgrade before reopening.
    Reverting the store to an earlier snapshot would lose later evidence.
 
-The disposable rehearsal changes only `wd-portfolio` from v2 (limit 2) to
-synthetic v3 (limit 1). With one held active or review item, v3 rejects a
-second active item with `WIP limit`. Restored v2 accepts the same input under
-a fresh key and retains evidence written by v3. Use this write probe only
-on synthetic data. This release ships v2. The rehearsal does not test
-scheduled starts, queued dispatch, simultaneous versions of one workflow
-or version changes to `wd-pulse` or `wd-assignment`.
+The disposable rehearsal changes the profile from v2 (limit 2) to
+generation 1 (v1002, limit 1). With one held active or review item, v1002
+must reject a second active item with `WIP limit`. Restored v2 must accept
+it under a fresh key and retain evidence written by v1002. A manual pulse
+and an unbound assignment refusal check the other two versions. Use these
+probes only on synthetic data. The rehearsal excludes scheduled starts,
+queued dispatch and simultaneous versions of one workflow.
 
 ## Deployment
 

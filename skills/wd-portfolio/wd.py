@@ -257,7 +257,7 @@ def main():
     args=parser.parse_args()
     if args.profile.resolve() != Path(os.path.abspath(args.profile)) or args.profile.stat().st_mode & 0o077:
         raise ValueError("Use a private profile file at a canonical path")
-    config=json.loads(args.profile.read_text())
+    config=install.read_profile(args.profile)
     select_home(config)
     project=scope(config,args.action)
     if args.action=="report":

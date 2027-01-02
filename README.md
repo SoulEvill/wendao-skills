@@ -14,8 +14,11 @@ on its own. To propose a fix, see [Contributing](CONTRIBUTING.md).
 
 For the optional T3 dashboard, see the [coordinator handoff](docs/coordination.md).
 Keep a separate profile and store in each environment.
-The [optional T3 host kit](deploy/t3/README.md) stages the five skills and
-local launch commands together on a private POSIX host.
+The [optional T3 host kit](deploy/t3/README.md) pins all five skills and
+launchers on a personal POSIX host. Use `./t3 preflight` during offline setup
+and [`./t3 check-startup`](deploy/t3/README.md#before-and-after-a-restart)
+once configured. Managed Linux containers can install individual skills
+and run the [offline tests](tests/README.md) independently of the kit.
 
 [WD Context](skills/wd-context/README.md) includes an optional [shared guidance index](skills/wd-context/references/global/README.md).
 See [knowledge sharing](docs/context-sharing.md) for separate personal and team stores.

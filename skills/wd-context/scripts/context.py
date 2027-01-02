@@ -215,8 +215,10 @@ class _Git:
     def git(self, *args):
         return _run("git", "--no-replace-objects", "--literal-pathspecs", "-C", self.folder, *args)
 
-    def read(self, path, remaining):
+    def read(self, path, remaining, *, missing_ok=False):
         entry = self.git("ls-tree", "-z", "-l", self.revision, "--", path)
+        if not entry and missing_ok:
+            return None
         info, sep, name = entry.partition(b"\t")
         _check(sep and name == path.encode() + b"\0", f"Missing file {path}")
         mode, kind, oid, size = info.split()

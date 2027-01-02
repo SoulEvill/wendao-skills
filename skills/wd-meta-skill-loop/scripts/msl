@@ -2,7 +2,7 @@
 # msl: the mechanical half of meta-skill-loop.
 #
 # Skills stay where your agent tools load them, and msl never edits one except to
-# apply a change the user approved. Each managed skill has one real folder (other
+# apply a change the user approved. Each editable skill has one real folder (other
 # tool folders link to it), and msl keeps a small git repo in $MSL_HOME (default
 # ~/.meta-skill-loop) whose working tree IS that folder:
 #
@@ -21,11 +21,13 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR 2
 MSL_VERSION="0.4.0"
 MSL_FORMAT=1
 MSL_HOME="${MSL_HOME:-$HOME/.meta-skill-loop}"
+KIT="$HOME/.wendao-skills"
 TAB="$(printf '\t')"
 NL='
 '
 GD=""       # git dir of the skill being worked on (set by use_skill)
-PRIMARY=""  # its one real folder, the one every tool loads
+PRIMARY=""  # the installed directory
+RELEASE=""  # active commit for a feedback-only skill
 
 # ---------------------------------------------------------------- helpers ---
 
@@ -128,6 +130,7 @@ ensure_ws() { [ -f "$MSL_HOME/workspace.yaml" ] || cmd_init >/dev/null; }
 # on the same files. A lock left behind by a process that no longer runs is cleared.
 lock_workspace() {
   local d="$MSL_HOME/lock" n=0 pid="" marker
+  require_private_dir "$MSL_HOME"
   mkdir -p "$MSL_HOME"
   # Some mkdir implementations can report success to two racing callers.
   # Bash noclobber on a regular file decides which one actually owns the lock.
@@ -292,6 +295,72 @@ source_of() { # name -> "url (path)" for display
   [ -z "$url" ] || printf '%s%s' "$url" "${spath:+ ($spath)}"
 }
 
+# -------------------------------------------------- installer-owned releases ---
+
+# Check both the saved spelling (even an inactive release) and today's target.
+kit_path() {
+  case "/$1/" in */.wendao-skills/*) return 0 ;; esac
+  if [ -L "$1" ]; then
+    case "/$(readlink "$1")/" in */.wendao-skills/*) return 0 ;; esac
+    # mv operates on the link itself, even if its target is outside the kit.
+    case "$(location "$1")/" in */.wendao-skills/*) return 0 ;; esac
+  fi
+  case "$(cd -P "$1" 2>/dev/null && pwd -P)/" in */.wendao-skills/*) return 0 ;; esac
+  return 1
+}
+
+# Check the nearest existing ancestor before creating workspace directories.
+require_private_dir() {
+  local parent="$1"
+  while [ ! -d "$parent" ]; do parent="$(dirname "$parent")"; done
+  if kit_path "$parent"; then die "keep MSL_HOME and its archives outside installer releases"; fi
+}
+
+kit_install() {
+  local p
+  [ ! -f "$KIT/active/$1/SKILL.md" ] || return 0
+  for p in "$HOME"/{.agents,.cursor,.claude}/skills/"$1"; do
+    if [ -L "$p" ] && kit_path "$p"; then return 0; fi
+  done
+  return 1
+}
+
+# deploy/t3 binds each client through one relative pointer. A direct link to
+# today's identical bytes would silently stop following the next bind.
+kit_release() {
+  local name="$1" pin dir p
+  pin="$(readlink "$KIT/active" || true)"
+  [[ "$pin" =~ ^[0-9a-f]{40}$ ]] || die "invalid installer release pointer for $name"
+  dir="$(abspath "$HOME")/.wendao-skills/$pin/$name"
+  [ "$(abspath "$KIT/active/$name")" = "$dir" ] && [ -f "$dir/SKILL.md" ] &&
+    [ ! -L "$dir/SKILL.md" ] && [ "$(fm_get "$dir/SKILL.md" name)" = "$name" ] ||
+    die "invalid installer release for $name"
+  for p in "$HOME"/{.agents,.cursor,.claude}/skills/"$name"; do
+    [ "$(readlink "$p" || true)" = "../../.wendao-skills/active/$name" ] &&
+      [ "$(abspath "$p")" = "$dir" ] || die "installer link drift at $(tilde "$p")"
+  done
+  [ -z "${2:-}" ] || [ "$2" = "$dir" ] || die "expected the active installed path for $name"
+  printf '%s\n' "$pin"
+}
+
+# The installer verifies the original bytes. Remember what we saw per commit
+# so a rollback can still detect local drift without copying the release.
+kit_fingerprint() {
+  local dir="$KIT/$2/$1" saved hash f
+  saved="$(skill_dir "$1")/$2.sha256"
+  hash="$(cd "$dir" && find . ! -type d | LC_ALL=C sort | while IFS= read -r f; do
+    [ -f "$f" ] && [ ! -L "$f" ] || exit 1
+    printf '%s\n' "$f"
+    sha256 < "$f" || exit 1
+  done | sha256)" || die "cannot fingerprint installer release $2"
+  if [ -f "$saved" ]; then
+    [ "$(cat "$saved")" = "$hash" ] || die "installer release $2 has changed. Check it with the installer."
+  else
+    printf '%s\n' "$hash" > "$saved" || die "cannot save installer fingerprint"
+  fi
+  printf '%s\n' "$hash"
+}
+
 # ------------------------------------------------------------ per-skill git ---
 
 g() {
@@ -303,9 +372,28 @@ g() {
 gw() { local d="$1"; shift; git -C "$d" -c user.name=meta-skill-loop -c user.email=msl@localhost "$@"; }
 
 use_skill() {
+  local p
   require_managed "$1"
-  GD="$(skill_dir "$1")/git"
   PRIMARY="$(meta_path "$1")"
+  RELEASE=""
+  if [ "$(meta_get "$1" kind)" = feedback-only ]; then
+    [ "${2:-}" = read ] || die "$1 is feedback-only. The installer owns its releases and links."
+    [ "$PRIMARY" = "$KIT/active/$1" ] || die "stale installer registration for $1"
+    RELEASE="$(kit_release "$1" "${3:-}")"
+    return 0
+  fi
+  GD="$(skill_dir "$1")/git"
+  # Old registrations may point at a retired release, or an ordinary copy
+  # may have become an installer link. Preflight all locations before any Git
+  # checkout, relink or global installer call.
+  if kit_install "$1" || kit_path "$PRIMARY" || kit_path "$(g config --get core.worktree)"; then
+    die "$1 has a stale registration for an installer-owned skill. Archive it with msl remove $1 and add it again."
+  fi
+  while IFS= read -r p; do
+    [ -z "$p" ] || ! kit_path "$p" || die "installer-owned link at $(tilde "$p")"
+  done <<EOF
+$(meta_links "$1")
+EOF
 }
 
 has_upstream() { g show-ref -q --verify refs/heads/upstream; }
@@ -590,6 +678,7 @@ ensure_launcher() {
   local hub want
   hub="$(abspath "$(dirname "$0")/..")" || return 0
   [ -f "$hub/SKILL.md" ] || return 0   # only when running from inside the skill
+  if kit_path "$hub"; then hub="$KIT/active/wd-meta-skill-loop"; fi
   want="$(launcher_text "$hub")"
   if [ "$(cat "$MSL_HOME/bin/msl" 2>/dev/null || true)" != "$want" ]; then
     mkdir -p "$MSL_HOME/bin"
@@ -699,6 +788,17 @@ cmd_add() {
   case "$name" in */*|.*|'') die "invalid skill name '$name'" ;; esac
   is_managed "$name" && die "'$name' is already managed (msl status $name)"
 
+  if kit_install "$name" || { [ -n "$dir" ] && kit_path "$target"; }; then
+    [ -z "$kind" ] || die "$name is installer-owned and feedback-only"
+    rev="$(kit_release "$name" "$dir")"
+    primary="$KIT/active/$name"
+    mkdir -p "$(skill_dir "$name")/feedback"
+    kit_fingerprint "$name" "$rev" >/dev/null
+    write_meta "$name" feedback-only "" "" "$(today)" "$primary"
+    printf 'added %s (feedback-only) at installer release %s\n' "$name" "$rev"
+    return 0
+  fi
+
   # Its one real folder: the path given, else the one in ~/.agents/skills (which Cursor
   # and Codex read directly), else the first real folder found. Paths are compared by
   # where they are on disk, since $HOME itself may be reached through a symlink.
@@ -706,6 +806,7 @@ cmd_add() {
   agents="$(abspath "$HOME/.agents/skills" || true)"
   while IFS="$TAB" read -r p phys; do
     [ -n "$p" ] || continue
+    kit_path "$p" && die "unexpected installer path for $name: $p"
     if [ -n "$dir" ]; then
       if [ "$(location "$p")" = "$dir" ]; then primary="$p"; fi
     elif [ "$(location "$p")" = "$phys" ]; then
@@ -795,15 +896,18 @@ EOF
 cmd_link() {
   local name="${1:-}" l dest n=0 note
   [ -n "$name" ] || die "usage: msl link <name>"
+  case "$name" in */*) die "link requires a skill name. Only the installer can link release paths." ;; esac
   use_skill "$name"
   [ -d "$PRIMARY" ] || die "skill folder missing: $PRIMARY"
+  require_private_dir "$MSL_HOME/archive/copies"
   while IFS= read -r l; do
     [ -n "$l" ] || continue
     n=$((n + 1))
     note=""
     [ "$(dir_hash "$l")" = "$(dir_hash "$PRIMARY")" ] || note=" It differed from the managed folder: compare with diff -r before deleting it."
     mkdir -p "$MSL_HOME/archive/copies"
-    dest="$MSL_HOME/archive/copies/$name-$(date -u +%Y%m%d%H%M%S)-$n"
+    dest="$MSL_HOME/archive/copies/$name-$(date -u +%Y%m%d%H%M%S)-$$-$n"
+    [ ! -e "$dest" ] && [ ! -L "$dest" ] || die "archive destination already exists: $dest"
     mv "$l" "$dest"
     ln -s "$PRIMARY" "$l"
     printf 'linked %s -> %s (the copy is kept in %s).%s\n' "$(tilde "$l")" "$(tilde "$PRIMARY")" "$(tilde "$dest")" "$note"
@@ -817,6 +921,7 @@ cmd_remove() {
   local name="${1:-}" dest
   [ -n "$name" ] || die "usage: msl remove <name>"
   require_managed "$name"
+  require_private_dir "$MSL_HOME/archive"
   mkdir -p "$MSL_HOME/archive"
   dest="$MSL_HOME/archive/$name-$(date -u +%Y%m%d%H%M%S)"
   mv "$(skill_dir "$name")" "$dest"
@@ -856,7 +961,12 @@ cmd_status() {
   for name in $(managed_names | tr '\n' ' '); do
     [ $# -eq 0 ] || [ "$1" = "$name" ] || continue
     rows=$((rows + 1))
-    use_skill "$name"
+    use_skill "$name" read
+    if [ -n "$RELEASE" ]; then
+      printf '%-24s %-10s %s %-5s %-9s %s\n' "$name" feedback-only "$RELEASE" \
+        "$(count_open "$name")" read-only "$(tilde "$PRIMARY")"
+      continue
+    fi
     state="$(skill_state "$name")"
     [ "$state" != changed ] || autosave
     ver="$(current_version)"
@@ -885,7 +995,7 @@ EOF
   return 0
 }
 
-cmd_path() { use_skill "${1:?usage: msl path <name>}"; printf '%s\n' "$PRIMARY"; }
+cmd_path() { use_skill "${1:?usage: msl path <name>}" read; printf '%s\n' "$PRIMARY"; }
 
 cmd_feedback() {
   local sub="${1:-}"
@@ -894,13 +1004,14 @@ cmd_feedback() {
     add) feedback_add "$@" ;;
     list) feedback_list "$@" ;;
     mark) feedback_mark "$@" ;;
-    *) die "usage: msl feedback add <name> -t <title> [options] < body | list <name> [--all] | mark <fb-id> open|applied|declined [--fixed-in vN]" ;;
+    *) die "usage: msl feedback add <name|path> -t <title> [options] < body | list <name> [--all] | mark <fb-id> open|applied|declined [--fixed-in vN]" ;;
   esac
 }
 
 feedback_add() {
   local name="${1:-}" title="" severity="P2" tool="" about="" session="" ver id file body src dest
-  [ -n "$name" ] || die "usage: msl feedback add <name> -t <title> [--severity P0|P1|P2|P3|nit] [--tool T] [--version vN] [--session FILE|current|none] < body"
+  local dir="" fingerprint=""
+  [ -n "$name" ] || die "usage: msl feedback add <name|path> -t <title> [--severity P0|P1|P2|P3|nit] [--tool T] [--version vN] [--session FILE|current|none] < body"
   shift
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -913,7 +1024,18 @@ feedback_add() {
     esac
     shift
   done
-  use_skill "$name"
+  if [[ "$name" == */* ]]; then
+    dir="$(abspath "$name")" || die "missing skill directory"
+    name="$(fm_get "$dir/SKILL.md" name)"
+    [ -n "$name" ] || name="$(basename "$dir")"
+    case "$name" in */*|.*|'') die "invalid skill name '$name'" ;; esac
+  fi
+  use_skill "$name" read "$dir"
+  if [ -n "$RELEASE" ]; then
+    [ -z "$about" ] || die "feedback-only entries always record the active installer release"
+  elif [ -n "$dir" ]; then
+    [ "$dir" = "$(abspath "$PRIMARY")" ] || die "wrong skill directory"
+  fi
   title="$(printf '%s' "$title" | tr '\n' ' ' | sed 's/^ *//; s/ *$//')"
   [ -n "$title" ] || die "feedback add needs a one-line title: -t \"<what went wrong>\""
   case "$severity" in P0|P1|P2|P3|nit) ;; *) die "severity must be P0, P1, P2, P3, or nit" ;; esac
@@ -923,7 +1045,10 @@ feedback_add() {
   body="$(cat)"
   [ -n "$(printf '%s' "$body" | tr -d '[:space:]')" ] || die "feedback body is empty (pass it on stdin)"
 
-  if [ -n "$about" ]; then
+  if [ -n "$RELEASE" ]; then
+    ver="$RELEASE"
+    fingerprint="$(kit_fingerprint "$name" "$RELEASE")"
+  elif [ -n "$about" ]; then
     require_version "$about" "$name"
     ver="$about"
   else
@@ -958,10 +1083,15 @@ feedback_add() {
   {
     printf -- '---\n'
     printf 'id: %s\nskill: %s\ntitle: %s\nversion: %s\nat: %s\ntool: %s\n' "$id" "$name" "$title" "$ver" "$(now)" "$tool"
+    [ -z "$RELEASE" ] || printf 'source_path: ~/.wendao-skills/%s/%s\ncontent_sha256: %s\n' "$RELEASE" "$name" "$fingerprint"
     [ -z "$session" ] || printf 'session: %s\n' "$session"
     printf 'severity: %s\nstatus: open\n' "$severity"
     printf -- '---\n%s\n' "$body"
   } > "$staged"
+  if [ -n "$RELEASE" ] && [ "$(kit_release "$name")" != "$RELEASE" ]; then
+    rm -f "$staged"
+    die "installer release changed during capture. Retry."
+  fi
   if ! ln "$staged" "$file"; then
     rm -f "$staged"
     die "could not publish $id without overwriting existing feedback"
@@ -1393,8 +1523,9 @@ msl $MSL_VERSION: meta-skill-loop bookkeeping (data in $(tilde "$MSL_HOME"))
   msl link <name>                    make other tool folders' copies links to the skill's one folder
   msl remove <name>                  stop managing it (data archived; skill untouched)
 
-  msl feedback add <name> -t <title> [--severity P0|P1|P2|P3|nit] [--tool T] [--version vN]
+  msl feedback add <name|path> -t <title> [--severity P0|P1|P2|P3|nit] [--tool T] [--version vN]
                    [--session FILE|current|none] < body
+                   Installer releases are feedback-only. Their version is the active commit.
                    Default: save only the entry. Explicit current copies the Claude Code conversation.
   msl feedback list <name> [--all]
   msl feedback mark <fb-id> open|applied|declined [--fixed-in vN]

@@ -5,6 +5,7 @@ Turn a skill's accumulated feedback into a small, approved change, and record it
 ## Steps
 
 1. **Check the skill.** Run `msl status <name>`. It should be `clean`.
+   - For `feedback-only`, stop. Only the installer can change this release.
    - If it has live edits (`changed`), ask whether to keep or discard them first.
    - If a note mentions upstream, handle the update first (Updates, in SKILL.md).
 

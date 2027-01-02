@@ -35,6 +35,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 '''
     pure = extract("context.py", (
@@ -42,7 +43,8 @@ import subprocess
         "_repo_name", "_label", "_unique", "_document", "_parse", "inspect_map",
         "_select",
     ))
-    binding = extract("brief.py", ["_binding"]).replace("context.inspect_map(", "inspect_map(")
+    binding = extract("brief.py", ["_outside_git", "_check_pin_parent", "_map_pin", "_binding"])
+    binding = binding.replace("context.inspect_map(", "inspect_map(")
     return header + "\n\n" + pure + "\n\n\n" + binding + "\n"
 
 
