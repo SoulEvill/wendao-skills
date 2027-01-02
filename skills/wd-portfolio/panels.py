@@ -77,7 +77,7 @@ def repositories(data,thread_html):
     rows={r["id"]:r for r in data["items"]}
     parts=[]
     for i,p in enumerate(data["projects"]):
-        local=esc(p.get("branch","Unknown revision"))+" · "+esc(p.get("head",""))
+        local="Local checkout · "+esc(p.get("branch","Unknown branch"))+" · "+esc(p.get("head","Unknown revision"))
         cards="".join(task(rows[k],source=source) for k,source in p.get("outcomes",{}).items())
         stats="Metadata unavailable"
         if not p.get("unavailable"):
@@ -111,6 +111,7 @@ def guide():
     return f"""<div class="panel" id="guide"><h2>How to read this dashboard</h2>
 <p class="explain">Use the roadmap to plan, repositories to inspect activity, and work items to see commitments. Native T3 settlement can end PR watching. Review active watches before settling.</p>
 <p class="explain">Work areas group related tasks. Targets show where changes are intended. Evidence records what happened. A local checkout alone cannot confirm remote publication.</p>
+<p class="explain">Each revision comparison uses one evidence report. Check the report time and item revision. Matching commits alone cannot establish a pass. Compare the installed revision with the squash merge, which can differ from the reviewed PR head.</p>
 <article class="track"><h2>Update timing</h2><p>This export stays fixed. Ask the coordinator to refresh for a new view. The T3 coordinator reads a dated management summary after workflow changes and on each configured pulse. Host reports query T3 metadata on demand.</p></article>
 <article class="track"><dl>{rows}</dl></article></div>"""
 

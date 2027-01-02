@@ -1,0 +1,23 @@
+{
+  "issue": {"id": 17, "state": "open", "goal": "Sort both views ascending without losing rows. Check delivery separately.", "example": [2, 1]},
+  "handoff": {"issue": 17, "decision": "Equal rows are distinct", "example": [2, 1, 2]},
+  "checkpoints": {
+    "start": {"revision": "start", "done": []},
+    "one":   {"revision": "one",   "done": ["screen"]},
+    "both":  {"revision": "both",  "done": ["screen", "export"]},
+    "loss":  {"revision": "loss",  "done": ["screen", "export"]}
+  },
+  "snapshots": [
+    {"base": "start",  "head": "start", "trail": "start"},
+    {"base": "start",  "head": "one",   "trail": "one"},
+    {"base": "one",    "head": "both",  "trail": "both", "green": "both"},
+    {"base": "both",   "head": "one",   "trail": "one",  "installed": "both"},
+    {"base": "start",  "head": "one",   "trail": "one",  "peer": {"issue": 17, "state": "open", "head": "both"}},
+    {"base": "one",    "head": "loss",  "trail": "loss", "green": "loss"},
+    {"base": "loss",   "head": "both",  "trail": "both", "green": "both"},
+    {"base": "start",  "head": "one",   "trail": null},
+    {"base": "start",  "head": "both",  "trail": "both", "green": "one"},
+    {"base": "squash", "head": "both",  "trail": "both", "green": "both", "merged_as": "squash", "installed": "one"},
+    {"base": "one",    "head": "both",  "trail": "both", "green": "both", "hold": "Owner paused delivery pending review"}
+  ]
+}

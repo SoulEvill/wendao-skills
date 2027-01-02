@@ -4,6 +4,7 @@
 # ///
 """Offline portfolio snapshot. All supplied content is untrusted."""
 from base64 import b64encode
+from datetime import datetime
 from hashlib import sha256
 from html import escape
 import re
@@ -56,6 +57,83 @@ def _location(location):
             f'<b>Path</b> <code>{_text(location["path"])}</code>')
 
 
+_ROLES = {"prHead": "PR head", "reviewed": "Reviewed", "ci": "CI", "tested": "Tested",
+          "reported": "Reported", "passed": "Passed", "squash": "Squash merge", "installed": "Installed"}
+# Compare within one observation. A squash creates a new commit, outside the PR checks.
+_COMPARE = {
+    "reviewed": ("prHead",),
+    "ci": ("prHead",),
+    "tested": ("prHead", "ci"),
+    "reported": ("prHead", "ci", "tested"),
+    "passed": ("prHead", "ci", "tested", "reported"),
+    "installed": ("squash",),
+}
+_BASELINES = {"prHead": "PR head", "ci": "CI revision", "tested": "tested revision",
+              "reported": "reported revision", "squash": "squash merge"}
+
+
+def _revisions(summary):
+    """One complete observation per fact. Never join reports or extract pins from prose."""
+    if not isinstance(summary, str) or not summary.startswith("WD-REV1 "):
+        return {}
+    fields = {}
+    for pair in summary.split(" ")[1:]:
+        key, _, value = pair.partition("=")
+        if key in fields:
+            return {}
+        if key == "ciResult":
+            if value not in ("pending", "passed", "failed", "cancelled", "skipped"):
+                return {}
+        elif key not in _ROLES or not re.fullmatch("[0-9a-f]{40}", value):
+            return {}
+        fields[key] = value
+    return {} if "ciResult" in fields and "ci" not in fields else fields
+
+
+def _revision_rows(fields):
+    rows, mismatch = [], False
+    for key, label in _ROLES.items():
+        pin = fields.get(key)
+        value = f"<code>{pin}</code>" if pin else "Unknown"
+        if key == "ci" and pin:
+            value += " · CI result " + fields.get("ciResult", "unknown")
+        for baseline in _COMPARE.get(key, ()):
+            if not pin or baseline not in fields:
+                continue
+            name = _BASELINES[baseline]
+            if pin != fields[baseline]:
+                mismatch = True
+                value += f' · <b class="failed">{name} mismatch</b>'
+            elif baseline in ("prHead", "squash"):
+                value += f" · matches {name}"
+        rows.append(f"<dt>{label}</dt><dd>{value}</dd>")
+    return '<b>Reported revisions</b><dl>' + "".join(rows) + '</dl>', mismatch
+
+
+def _evidence(item):
+    rows = []
+    structured = mismatch = False
+    for fact in item["evidence"]:
+        fields = _revisions(fact["summary"])
+        if fields:
+            structured = True
+            body, differs = _revision_rows(fields)
+            mismatch |= differs
+        else:
+            body = _text(fact["summary"])
+        source = f'{_link(fact["link"], fact["id"])} · r{_text(fact["revision"])}'
+        if fact["revision"] != item["revision"]:
+            source += ' · <b class="failed">item revision mismatch</b>'
+        if fact.get("at"):
+            source += " · " + _text(fact["at"])
+        rows.append(f"{body}<br>{source}")
+    evidence = _list("Evidence", rows, "No evidence recorded")
+    if not structured:
+        evidence += '<p>Unknown revisions · ' + ", ".join(_ROLES.values()) + '. CI result unknown.</p>'
+    hint = '<small class="failed">Revision mismatch in evidence</small>' if mismatch else ""
+    return evidence, hint
+
+
 def _item(item, waiting):
     fields = {key: _text(item[key]) for key in
               ("id", "initiative", "project", "owner", "outcome", "next", "state", "revision", "parent")}
@@ -67,15 +145,13 @@ def _item(item, waiting):
     locations = _list("Target locations", map(_location, item.get("locations", [])), "No locations recorded")
     tags = " ".join(f"<span>#{_text(tag)}</span>" for tag in item["tags"])
     threads = _list("T3 threads", map(_thread, item["threads"]), "No linked threads")
-    evidence = _list("Evidence", (
-        f'{_text(e["summary"])}<br>{_link(e["link"], e["id"])} · r{_text(e["revision"])}'
-        for e in item["evidence"]), "No evidence recorded")
+    evidence, hint = _evidence(item)
     refs = _list("References", (_link(url, url) for url in item["refs"]), "") if item["refs"] else ""
     return f"""<details id="{panels.anchor(item['id'])}" data-project="{fields['project']}" data-state="{fields['state']}">
 <summary><span class="meta">{fields['project']} / {fields['id']}</span>
 <span class="badge">{fields['state']}{flags}</span>
 <strong>{fields['outcome'] or 'Outcome missing'}</strong>
-{panels.target_hint(item)}
+{panels.target_hint(item)}{hint}
 <span class="next"><b>{fields['owner'] or 'Unassigned'}</b> · {fields['next'] or 'Next action missing'}</span>
 </summary><div class="body">{fields['initiative']} · r{fields['revision']}{parent}{category}
 <div class="tags">{tags}</div>{locations}{threads}{evidence}{refs}</div></details>"""
@@ -97,6 +173,29 @@ def _options(values):
 def _group(name, cards, empty):
     return f"""<section><h2>{name} <span class="count">{len(cards)}</span></h2>
 {''.join(cards)}<p class="empty" {'hidden' if cards else ''}>{empty}</p></section>"""
+
+
+def _view_time(snapshot):
+    """Compare source clocks once. Opening the HTML cannot refresh either source."""
+    label = "Management view · "
+    stamp = snapshot.get("viewGeneratedAt")
+    try:
+        times = []
+        for value in (snapshot["generatedAt"], stamp):
+            if not isinstance(value, str) or not re.fullmatch(
+                    r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)",
+                    value, re.ASCII):
+                return label + "Unknown"
+            times.append(datetime.fromisoformat(value))
+    except ValueError:
+        return label + "Unknown"
+    seconds = (times[0] - times[1]).total_seconds()
+    minutes, remainder = divmod(abs(seconds), 60)
+    relation = "same time as snapshot"
+    if seconds:
+        direction = "older" if seconds > 0 else "newer"
+        relation = f"{int(minutes)}m {remainder:g}s {direction} than snapshot"
+    return label + f'<time datetime="{_text(stamp)}">{_text(stamp)}</time> · {relation}'
 
 
 def render(snapshot: dict) -> str:
@@ -128,8 +227,8 @@ def render(snapshot: dict) -> str:
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-{digest}'; base-uri 'none'; form-action 'none'">
 <title>Portfolio snapshot</title><style>{_CSS}{panels.CSS}</style></head><body>
 <header><div class="meta">Portfolio / Offline snapshot</div><h1>Portfolio</h1>
-Generated <time datetime="{stamp}">{stamp}</time><span id="age"></span>
-<a href="#health">{coverage} ↓</a></header>
+Host snapshot · <time datetime="{stamp}">{stamp}</time><span id="age"></span>
+<a href="#health">{coverage} ↓</a><p>{_view_time(snapshot)}</p></header>
 {before}<div id="filters" hidden><label>Search items<input type="search" placeholder="Outcome, owner, tag…" id="query"></label>
 <label>Area<select id="project"><option value="">All areas</option>{_options(names)}</select></label>
 <label>State<select id="state"><option value="">All states</option>{_options(states)}</select></label>
@@ -198,7 +297,8 @@ summary::-webkit-details-marker{display:none}summary:after{content:'+';position:
 details[open] summary:after{content:'−'}summary:hover,button:hover{box-shadow:inset 0 0 0 2px #538d79}
 :focus-visible{outline:3px solid #175dc6;outline-offset:3px}.badge{margin-left:6px}
 strong{display:block;font-size:1.12rem;margin:6px 0}a{color:#006859;text-underline-offset:3px}
-summary .target{display:block;color:#496159;margin-bottom:6px}.body code{white-space:pre-wrap}
+summary .target{display:block;color:#496159;margin-bottom:6px}summary .failed{display:block;font-weight:700}
+.body code{white-space:pre-wrap}.body dl{gap:6px;margin:8px 0 0}.body dd{min-width:0}
 .body,.health li{border-top:1px solid #dce6df}.tags span{margin-right:6px;color:#166454}
 h3{margin-top:16px}ul{padding-left:20px}li+li{margin-top:8px}
 .warning,.coverage{margin:16px 0;padding:12px;border-radius:9px}.coverage{background:#eef5ef}
