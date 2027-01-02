@@ -9,8 +9,13 @@ on Jira, a particular repository host, a personal account or mobile connectivity
 Use uv and Python 3.11+ from this skill folder. Keep inputs and results private.
 
 - [Catch up since a checkpoint](catchup.md) with `uv run --offline catchup.py --since "$SINCE" < snapshot.json`. Use a saved `wd.py snapshot` and an owner-supplied timestamp with a time zone.
+- [Check intake](intake.md) for duplicate outcomes and ambiguous project names with `uv run --offline intake.py --snapshot snapshot.json < candidate.json`.
+- [Check readiness](ready.md) against a full snapshot, confirmed owner availability, prerequisites and the global work limit.
+- [Find overlapping or stalled writers](writers.md) with `uv run --offline writers.py --stall-seconds 900 < inventory.json`. Choose a threshold appropriate to the work.
 - [Check a cross-agent handoff](pickup.md) against a fresh workspace check, the receiving checkout and the coordinator's independent writer inventory. A match reserves no work.
+- [Check independent reviews](reviews.md) against the exact repository, base, head and required reviewers after each change.
 - [Check GitHub Actions results](checks.md) against a pinned PR head. Specify the workflow, event and required jobs for each saved observation.
+- [Compare a staged T3 release](release.md) with its reviewed tree, squash commit and separate PR and manual check results.
 
 ## What happens when a profile changes
 

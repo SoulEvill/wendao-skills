@@ -1,6 +1,6 @@
 ---
 name: wd-portfolio
-description: Manage work across registered projects on one T3 server. Use for portfolio status, current roadmap, dashboards, intake, decisions, holds, reporting assigned work and delegating investigations. Check saved snapshots for owner catch-up, cross-agent handoffs or GitHub Actions results. Jira and pull requests are optional.
+description: Manage work across registered projects on one T3 server. Use for portfolio status, current roadmap, dashboards, intake, decisions, holds, reporting assigned work and delegating investigations. Check offline evidence for owner catch-up, duplicate outcomes, readiness, writer conflicts, handoffs, independent reviews, GitHub Actions results and staged releases. Jira and pull requests are optional.
 ---
 
 Answer in the user's language. Keep the mechanics here. For live status use the
@@ -17,8 +17,13 @@ For these checks use the supplied private evidence without opening live status.
 Report missing inputs and stop if the evidence conflicts.
 
 - For [owner catch-up](catchup.md), use the owner's explicit checkpoint and a full saved `snapshot`. Report current holds and decisions even if older. Never advance the checkpoint.
+- For [intake](intake.md), compare the proposal across projects. Resolve duplicate outcomes and ambiguous names before creating work.
+- For [readiness](ready.md), verify prerequisite chains, holds, owner availability and capacity. A planning result reserves no work.
+- For [writer conflicts](writers.md), include paused attempts and retries. Escalate unresolved overlaps or stalls without reclaiming work.
 - Before [cross-agent pickup](pickup.md), compare the handoff with fresh independent evidence. Stop if any writer remains or coverage is uncertain. Require a separate host reservation before work.
+- For [independent reviews](reviews.md), check each reviewer's latest attempt against the exact base and head. Refresh after a fix.
 - To [check GitHub Actions](checks.md), pin the PR head and required jobs independently. Keep events and attempts separate. A pass grants no merge authority.
+- For a [staged T3 release](release.md), compare the reviewed and merged trees, host files and separate PR and manual checks. Report gaps without changing the installation.
 
 ## Coordinator conversations
 
