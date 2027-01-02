@@ -21,6 +21,8 @@ SHORTCUTS = ("t3", "status", "brief", "Open.command")
 ENTRY = Path("deploy/t3/host.py")
 SHA = r"[0-9a-f]{40}"
 SYSTEM = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+LOCAL_GIT = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
+                 GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="", GIT_TERMINAL_PROMPT="0")
 QUIET = dict(T3CODE_TELEMETRY_ENABLED="false", T3CODE_TELEMETRY_TIER="off",
              DO_NOT_TRACK="1", DISABLE_TELEMETRY="1", DISABLE_ERROR_REPORTING="1",
              CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", OTEL_SDK_DISABLED="true",
@@ -83,6 +85,13 @@ def owned(path, *, private=False):
     return path.read_bytes()
 
 
+def create_private(path, data):
+    with tempfile.NamedTemporaryFile(dir=path.parent) as out:
+        out.write(data)
+        out.flush()
+        os.link(out.name, path)
+
+
 def unique(pairs):
     require(len(dict(pairs)) == len(pairs), "Duplicate configuration key")
     return dict(pairs)
@@ -95,8 +104,7 @@ def child(root, name):
 
 
 def git(repo, *args, data=None):
-    env = dict(PATH=SYSTEM, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
-               GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="", GIT_TERMINAL_PROMPT="0")
+    env = dict(LOCAL_GIT, PATH=SYSTEM)
     return subprocess.check_output(
         ["git", "--no-replace-objects", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
          "-C", repo, *args], env=env, input=data, timeout=30, stderr=subprocess.PIPE)
@@ -227,6 +235,7 @@ class Host:
         self.files = release(self.catalog, pin)
         self.dest = directory(self.hub / pin)
         self.layout = directory(self.home / ".config") / "wd-roadmap.json"
+        self.portfolio = self.home / ".config/wd-portfolio.json"
 
     def environment(self):
         keep = set("http_proxy https_proxy no_proxy all_proxy node_use_env_proxy codex_network_proxy_active "
@@ -238,7 +247,37 @@ class Host:
             env["CODEX_HOME"] = self.config["codex_home"]
         return env
 
-    def checked_links(self, action, *, refresh_from=None):
+    def init_map_pins(self):
+        require(os.name == "posix" and not self.root.stat().st_mode & 0o077,
+                "Use an owner-only POSIX host root for map pins")
+        pins = {self.root / f"workspace.{name}.json.sha256": spec["sha256"].encode("ascii")
+                for name, spec in self.config["workspaces"].items()}
+        if (self.root / ".git").exists():
+            # Include staged deletions while permitting an unborn operator repository.
+            tree = ["--with-tree=HEAD"] if git(self.root, "rev-parse", "--revs-only", "HEAD").strip() else []
+            names = [path.name for path in pins]
+            require(not git(self.root, "ls-files", "-z", *tree, "--",
+                            *(":(literal,icase)" + name for name in names)),
+                    "Keep map pins out of the host index and HEAD")
+            paths = b"".join(os.fsencode(name) + b"\0" for name in names)
+            try:
+                ignored = git(self.root, "check-ignore", "-z", "--stdin", data=paths)
+            except subprocess.CalledProcessError as exc:
+                raise ValueError("Check Git exclusions for all map pins") from exc
+            require(ignored == paths, "Ignore all map pins in the host repository")
+        missing = {}
+        for path, digest in pins.items():
+            try:
+                info = path.lstat()
+            except FileNotFoundError:
+                missing[path] = digest + b"\n"
+                continue
+            require(info.st_mode & 0o7777 in (0o400, 0o600) and info.st_size in (64, 65)
+                    and owned(path, private=True) in (digest, digest + b"\n"), f"Review existing map pin: {path}")
+        for path, data in missing.items():
+            create_private(path, data)
+
+    def checked_links(self, action, *, refresh_from=None, init_map_pins=False):
         bind = action == "bind"
         pin = owned(self.root / "toolkit.commit").decode().strip()
         # A new pin is a request for the next bind. CLI calls still use the
@@ -274,6 +313,8 @@ class Host:
             require(self.active.resolve(strict=True) == self.dest, "Wrong active release")
             return
         self.preflight()
+        if init_map_pins:
+            self.init_map_pins()
         for path, target in missing.items():
             path.parent.mkdir(parents=True, exist_ok=True)
             path.symlink_to(target)
@@ -286,10 +327,7 @@ class Host:
                 os.replace(staged, self.layout)
         elif not self.layout.exists():
             self.layout.parent.mkdir(parents=True, exist_ok=True)
-            with tempfile.NamedTemporaryFile(dir=self.layout.parent) as out:
-                out.write(layout)
-                out.flush()
-                os.link(out.name, self.layout)
+            create_private(self.layout, layout)
         with tempfile.TemporaryDirectory(dir=self.hub) as tmp:
             link = Path(tmp) / "active"
             link.symlink_to(self.dest.name)
@@ -304,6 +342,34 @@ class Host:
         require(expected in ("approval-required", "full-access") and isinstance(settings, dict)
                 and settings.get("defaultRuntimeMode") == expected,
                 "Review defaultRuntimeMode in T3 settings and the expected host runtime mode")
+
+    def check_portfolio_binding(self):
+        cfg = json.loads(owned(self.portfolio, private=True), object_pairs_hook=unique)
+        require(cfg["home"] == str(self.host) and cfg["projects"][cfg["coordinator"]] == str(self.app)
+                and cfg["cli"] in (self.config["cli"], str(self.root / "t3")), "Wrong portfolio binding")
+
+    def check_startup(self):
+        self.checked_links("check")
+        self.check_runtime()
+        env = self.environment()
+        cli = canonical(Path(self.config["cli"]))
+        require(cli.is_file() and os.access(cli, os.X_OK), f"Missing or non-executable T3 CLI: {cli}")
+        version = self.config.get("expected_t3_version", "0.1.18")
+        require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version), "Set an exact expected_t3_version")
+        expected = "t3 v" + version
+        banner = subprocess.check_output([cli, "--version"], cwd=self.root, env=env,
+                                         text=True, timeout=25, stdin=subprocess.DEVNULL)
+        require(banner.removesuffix("\n") == expected, f"Expected {expected} from {cli}")
+        self.preflight()
+        workflow = self.host / "workflows/wd-portfolio.ts"
+        if os.path.lexists(self.portfolio) or os.path.lexists(workflow):
+            self.check_portfolio_binding()
+            # Installer --check also succeeds before the first install.
+            require(canonical(workflow).is_file(), "Missing installed portfolio workflow")
+            subprocess.run([sys.executable, "-ISB", self.dest / "wd-portfolio/install.py",
+                            "--check", self.portfolio], cwd=self.root, env=dict(env, **LOCAL_GIT),
+                           check=True, timeout=30, stdin=subprocess.DEVNULL)
+        print(f"Startup checks passed for {expected}. Server not checked.")
 
     def preflight(self, current=None):
         for name, spec in self.config["workspaces"].items():
@@ -325,6 +391,13 @@ class Host:
                                stdout=subprocess.DEVNULL, env=env, check=True, timeout=30)
 
     def launch(self, name, args):
+        if name in ("t3", "Open.command"):
+            require(os.environ.get("CONTEXT_WORKSPACE", "") in ("", str(self.root / "workspace.json")),
+                    "Unexpected workspace override")
+            if args[:1] == ["check-startup"]:
+                require(len(args) == 1, "Use check-startup alone")
+                self.check_startup()
+                return
         passthrough = name == "t3" and native_command(self.root, args)
         self.checked_links("passthrough" if passthrough else "launch")
         env = self.environment()
@@ -342,17 +415,12 @@ class Host:
             owned(self.layout, private=True)
             cwd = self.app
             primary(cwd)
-            profile = self.home / ".config/wd-portfolio.json"
-            cfg = json.loads(owned(profile, private=True), object_pairs_hook=unique)
-            require(cfg["home"] == str(self.host) and cfg["projects"][cfg["coordinator"]] == str(cwd)
-                    and cfg["cli"] in (self.config["cli"], str(self.root / "t3")), "Wrong portfolio binding")
+            self.check_portfolio_binding()
             if "T3CODE_THREAD_ID" in os.environ:
                 env["T3CODE_THREAD_ID"] = os.environ["T3CODE_THREAD_ID"]
             command = [sys.executable, "-ISB", self.dest / "wd-portfolio/wd.py",
-                       *(args or ["status"]), "--profile", profile]
+                       *(args or ["status"]), "--profile", self.portfolio]
         else:
-            require(os.environ.get("CONTEXT_WORKSPACE", "") in ("", str(self.root / "workspace.json")),
-                    "Unexpected workspace override")
             if args and args[0] == "preflight":
                 require(len(args) == 1, "Use preflight alone")
                 self.preflight()
@@ -387,8 +455,11 @@ def main():
     parser.add_argument("action", choices=["stage", "bind", "check", "setup"])
     parser.add_argument("--root", required=True, type=Path, help="Trusted absolute host directory")
     parser.add_argument("--commit", required=True, help="Independently approved full commit")
-    parser.add_argument("--refresh-layout-from", metavar="SHA256",
-                        help="On bind only, replace the installed layout matching this reviewed digest")
+    binding = parser.add_mutually_exclusive_group()
+    binding.add_argument("--refresh-layout-from", metavar="SHA256",
+                         help="On bind only, replace the installed layout matching this reviewed digest")
+    binding.add_argument("--init-map-pins", action="store_true",
+                         help="On bind only, create missing private pins from approved workspace digests")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--offline", action="store_true", help="Check only (default)")
     modes.add_argument("--apple-silicon", action="store_true", help="Provision pinned T3 and Codex")
@@ -396,6 +467,8 @@ def main():
     args = parser.parse_args()
     if args.refresh_layout_from is not None and args.action != "bind":
         parser.error("--refresh-layout-from requires bind")
+    if args.init_map_pins and args.action != "bind":
+        parser.error("--init-map-pins requires bind")
     if (args.claude and not args.apple_silicon) or (args.action != "setup" and
                                                    (args.apple_silicon or args.offline)):
         parser.error("Provision only with setup --apple-silicon [--claude]")
@@ -404,7 +477,7 @@ def main():
         stage(host.catalog, host.dest, host.files)
     else:
         verify(host.dest, host.files)
-        host.checked_links(args.action, refresh_from=args.refresh_layout_from)
+        host.checked_links(args.action, refresh_from=args.refresh_layout_from, init_map_pins=args.init_map_pins)
         if args.action in ("check", "setup"):
             host.preflight()
             if args.apple_silicon:

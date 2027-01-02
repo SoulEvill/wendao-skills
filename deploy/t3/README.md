@@ -7,6 +7,33 @@ Staging, binding and checking run offline without a provider, login, server or n
 Launching T3 requires a separately approved executable. Workflows, services,
 credentials and server data stay under local administration.
 
+## What this folder deploys
+
+`host.py` stages the release and runs the shortcuts. Only the optional
+Apple installer uses `apple.py` and the two npm lockfiles. The JSON template
+is an example. The operator supplies the private host profile, approved
+commit and map digests, checkouts, maps, cases, layout and runtime settings.
+Keep the optional portfolio profile and rendered workflow on that host.
+
+| Phase | Effect |
+| --- | --- |
+| `stage` | Copy the five skills and this kit from the pinned Git objects into a read-only release. |
+| `bind` | Check routing, create missing links and layout, then switch the active release. |
+| `check` or `setup --offline` | Compare the bound release, links and layout and run map checks. No runtime required. |
+| `./t3 preflight` | Verify the active pin, links, map digests, routes and reader previews without T3 or workflows. |
+| `./t3 check-startup` | Check the configured runtime and optional portfolio without launching. |
+| `./t3` | Check settings and routes, then start T3 on loopback from the coordinator checkout. |
+
+The host owns all 15 client links. Treat them and the staged files as
+immutable. Do not run `msl link` or another installer against these paths.
+Ship edits through a new reviewed pin and bind.
+
+A managed Linux container can instead mount the selected reviewed skill
+folders read-only, supply its own tools, identities, mounts and writable
+state, and run [offline evaluations](../../tests/README.md) in a disposable
+worker. Follow the [portable rollout](../../docs/rollout.md) for map checks.
+This path needs none of the personal kit's fixed layout, symlinks or launchers.
+
 ## Prepare a host
 
 Use one canonical, operator-owned directory outside product checkouts.
@@ -141,8 +168,59 @@ then run workspace preflight without writing. Retire the temporary bootstrap
 after any approved setup. Later maintenance can use a freshly verified
 bootstrap from the same commit.
 
+### Optional pins for direct readers
+
+For direct `wd-context` calls without the launcher, use a dedicated,
+owner-only POSIX host root (0700). A private operator Git repository may
+deliberately track the map JSON. Never track the pins. Exclude
+`/workspace.*.json.sha256` in `.git/info/exclude` before provisioning.
+Pins must be absent from both the index and HEAD.
+
+For a release with managed reader support, add `--init-map-pins` to the
+offline bind command above. After all workspace checks pass, bind creates
+missing `$ROOT/workspace.<primaryName>.json.sha256` files using only the
+approved lowercase digests in `t3-host.json`, even for a default map.
+New pins are regular owner files (0600). Matching single-link owner files
+at 0400 or 0600 stay untouched. Symlinks, linked operator worktrees and
+host roots inside another checkout fail even before the first pin exists.
+Bare bind and offline setup never create or rotate pins.
+
+To rotate, pause readers, review the new map and digest independently,
+move the previous pin to private backup and update the map and host profile.
+Repeat the explicit bind and verify a direct reader preview before resuming.
+On failure restore the approved set together.
+
+### Before and after a restart
+
+From the bound host root run `./t3 check-startup` alone. It repeats the
+bound release and workspace checks and requires the configured canonical
+executable to report exactly `t3 v0.1.18` via `--version`. For a separately
+reviewed runtime set `expected_t3_version` in `t3-host.json` to its exact
+numeric version. Verify provenance independently. The check uses the same
+private HOME and T3CODE_HOME as launch and checks `defaultRuntimeMode`.
+
+If either `$HOME/.config/wd-portfolio.json` or
+`$T3CODE_HOME/workflows/wd-portfolio.ts` exists in those private homes,
+both must exist. The check verifies the profile binding and runs the pinned
+skill's `install.py --check` to compare the rendered definition.
+It never installs, repairs, contacts a server or starts a workflow.
+Stop on failure. Ordinary launch does not run this extra check.
+
+| Change | Before restart | After an authorized restart |
+| --- | --- | --- |
+| Skills, maps or layout | Bind or refresh as needed and run `preflight`. New shortcut calls see the switch immediately. | Verify discovery and routing in a fresh client session. A server restart alone cannot refresh an existing thread. |
+| CLI, homes or settings | Run `check-startup` against the intended host. | Confirm the running version, homes and a new thread's mode. |
+| Workflow or rendering inputs | Follow the [drain and upgrade procedure](../../skills/wd-portfolio/README.md#change-a-workflow-and-roll-back). Run `check-startup` after installation while stopped. | Keep submissions frozen until fresh approved runs prove loaded versions and behavior and prior records are intact. |
+
 ### Upgrade and recover
 
+* Pause [feedback](../../skills/wd-meta-skill-loop/README.md) before switching
+  releases in either direction. After binding and checking a release with
+  managed feedback support, run
+  `HOME="$ROOT/.local/home" bash "$ROOT/.local/home/.agents/skills/wd-meta-skill-loop/scripts/msl" init`
+  as the profile owner before resuming. Leave provider logins unchanged.
+  If rolling back to a release without that support, keep feedback paused.
+  Never initialize or run its older `msl` against the feedback workspace.
 * Stage the new approved pair, update the pin, then bind and check again.
   Keep the symlinks in place. While a new full SHA awaits bind, direct CLI
   commands such as `./t3 thread list --json` continue through the verified

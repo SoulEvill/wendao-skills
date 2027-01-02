@@ -24,7 +24,8 @@ class HostTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="wd host ")
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name).resolve()
+        self.root = Path(temp.name).resolve() / "host"
+        self.root.mkdir(mode=0o700)
         self.home = self.root / ".local/home"
         self.active = self.home / ".wendao-skills/active"
         self.catalog = self.root / "catalog"
@@ -74,9 +75,9 @@ class HostTests(unittest.TestCase):
         self.git(repo, "add", ".")
         self.git(repo, "commit", "--allow-empty", "-qm", "fixture")
 
-    def call(self, *args, ok=True, cwd=None):
+    def call(self, *args, ok=True, cwd=None, input=None):
         result = subprocess.run(args, env=self.env, cwd=cwd or self.root, text=True,
-                                capture_output=True, timeout=30)
+                                input=input, capture_output=True, timeout=30)
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
         return result
 
@@ -101,6 +102,175 @@ class HostTests(unittest.TestCase):
         self.call("./t3", "preflight")
         self.assertFalse((self.root / ".runtime").exists())
         self.assertFalse((self.root / ".local/host").exists())
+
+    def test_explicit_offline_map_pins(self):
+        self.cli.unlink()
+        self.install()
+        self.admin("setup", "--offline")
+        self.assertFalse(list(self.root.glob("workspace.*.json.sha256")))
+        self.admin("bind", "--init-map-pins")
+        for name, spec in self.config["workspaces"].items():
+            pin = self.root / f"workspace.{name}.json.sha256"
+            self.assertEqual(pin.read_bytes(), (spec["sha256"] + "\n").encode())
+            self.assertEqual(pin.stat().st_mode & 0o7777, 0o600)
+            self.assertEqual(pin.stat().st_nlink, 1)
+        pin = self.root / "workspace.app.json.sha256"
+        pin.write_bytes(pin.read_bytes().rstrip(b"\n"))
+        pin.chmod(0o400)
+        before = pin.stat()
+        self.admin("bind", "--init-map-pins")
+        self.assertEqual((pin.stat().st_ino, pin.stat().st_mtime_ns), (before.st_ino, before.st_mtime_ns))
+        self.assertEqual(pin.stat().st_mode & 0o7777, 0o400)
+        self.admin("setup", "--offline", "--init-map-pins", ok=False)
+        self.assertFalse(self.settings.exists())
+
+    def test_invalid_map_pins_leave_bind_untouched(self):
+        self.admin("stage")
+        pin = self.root / "workspace.catalog.json.sha256"
+        digest = self.config["workspaces"]["catalog"]["sha256"]
+
+        def reject():
+            self.admin("bind", "--init-map-pins", ok=False)
+            self.assertFalse((self.root / "workspace.app.json.sha256").exists())
+            self.assertFalse(self.active.is_symlink())
+            self.assertFalse((self.root / "t3").is_symlink())
+
+        self.root.chmod(0o755)
+        reject()
+        self.root.chmod(0o700)
+        routes = self.root / "routes.catalog.json"
+        original = routes.read_bytes()
+        routes.write_text("[]")
+        reject()
+        routes.write_bytes(original)
+        for data, mode in ((digest, 0o644), (digest, 0o700), (digest.upper(), 0o600),
+                           (self.config["workspaces"]["app"]["sha256"], 0o600)):
+            write(pin, data, mode)
+            reject()
+            self.assertEqual(pin.read_text(), data)
+        pin.unlink()
+        other = self.root / "other"
+        write(other, digest)
+        pin.symlink_to(other)
+        reject()
+        self.assertTrue(pin.is_symlink())
+        pin.unlink()
+        pin.hardlink_to(other)
+        reject()
+        self.assertEqual(other.stat().st_nlink, 2)
+
+    def test_map_pins_refuse_linked_or_nested_operator_before_creation(self):
+        self.config["cli"] = str(self.root / ".runtime/t3")
+        write(self.profile, json.dumps(self.config))
+        self.admin("stage")
+        metadata = self.root / ".git"
+        write(metadata, f"gitdir: {self.catalog}/.git\n")
+        self.admin("bind", "--init-map-pins", ok=False)
+        metadata.unlink()
+        metadata.symlink_to(self.catalog / ".git")
+        self.admin("bind", "--init-map-pins", ok=False)
+        metadata.unlink()
+        self.git(self.root, "init", "-q")
+        write(metadata / "info/exclude", "/workspace.*.json.sha256\n")
+        self.git(self.root.parent, "init", "-q")
+        self.admin("bind", "--init-map-pins", ok=False)
+        self.assertFalse(list(self.root.glob("workspace.*.json.sha256")))
+        self.assertFalse(self.active.is_symlink())
+
+    def test_operator_git_can_track_maps_but_never_map_pins(self):
+        self.git(self.root, "init", "-q", "-b", "main")
+        self.config["cli"] = str(self.root / ".runtime/t3")
+        write(self.profile, json.dumps(self.config))
+        self.admin("stage")
+        self.git(self.root, "add", "workspace.app.json", "workspace.catalog.json")
+        self.admin("bind", "--init-map-pins", ok=False)
+        self.assertFalse(list(self.root.glob("workspace.*.json.sha256")))
+        write(self.root / ".git/info/exclude", "/workspace.*.json.sha256\n")
+        self.admin("bind", "--init-map-pins")
+        pin = self.root / "workspace.catalog.json.sha256"
+        self.git(self.root, "add", "-f", pin.name)
+        self.admin("bind", "--init-map-pins", ok=False)
+        self.git(self.root, "commit", "-qm", "tracked pin")
+        self.git(self.root, "rm", "--cached", pin.name)
+        pin.unlink()
+        self.admin("bind", "--init-map-pins", ok=False)
+        self.assertFalse(pin.exists())
+
+    def version_cli(self, banner="t3 v0.1.18"):
+        write(self.cli, f'#!{sys.executable} -ISB\nimport os, sys\n'
+              'assert sys.argv[1:] == ["--version"]\n'
+              f'assert os.environ["HOME"] == {str(self.home)!r}\n'
+              f'assert os.environ["T3CODE_HOME"] == {str(self.root / ".local/host")!r}\n'
+              f'print({banner!r})\n', 0o700)
+
+    def test_startup_checks_native_version_and_keeps_preflight_offline(self):
+        self.cli.unlink()
+        self.install()
+        self.call("./t3", "preflight")
+        self.assertFalse(self.settings.exists())
+        write(self.settings, '{"defaultRuntimeMode":"approval-required"}')
+        self.assertIn("executable", self.call("./t3", "check-startup", ok=False).stderr)
+        self.version_cli()
+        self.cli.chmod(0o600)
+        self.assertIn("executable", self.call("./t3", "check-startup", ok=False).stderr)
+        for banner in ("other v0.1.18", "t3 v0.1.180", "t3 v0.1.19"):
+            self.version_cli(banner)
+            self.assertIn("t3 v0.1.18", self.call("./t3", "check-startup", ok=False).stderr)
+        self.config["expected_t3_version"] = "0.1.19"
+        write(self.profile, json.dumps(self.config))
+        self.env.update(HOME=str(self.app), T3CODE_HOME="wrong")
+        self.call("./t3", "check-startup")
+        self.call("./t3", "check-startup", "--headless", ok=False)
+        native = self.cli.rename(self.root / "elsewhere")
+        self.cli.symlink_to(native)
+        self.call("./t3", "check-startup", ok=False)
+
+    def test_startup_checks_settings_and_routes_without_repair(self):
+        self.install()
+        self.version_cli()
+        self.call("./t3", "check-startup", ok=False)
+        self.assertFalse(self.settings.exists())
+        settings = '{"defaultRuntimeMode":"full-access","keep":1}'
+        write(self.settings, settings)
+        self.assertIn("defaultRuntimeMode", self.call("./t3", "check-startup", ok=False).stderr)
+        self.assertEqual(self.settings.read_text(), settings)
+        self.config["expected_runtime_mode"] = "full-access"
+        write(self.profile, json.dumps(self.config))
+        self.call("./t3", "check-startup")
+        write(self.root / "routes.catalog.json", "[]")
+        self.call("./t3", "check-startup", ok=False)
+
+    def test_startup_requires_matching_installed_portfolio(self):
+        self.install()
+        self.version_cli()
+        write(self.settings, '{"defaultRuntimeMode":"approval-required"}')
+        native = self.root / ".local/host"
+        profile = self.home / ".config/wd-portfolio.json"
+        data = dict(home=str(native), workflows=str(native / "workflows"), cli=str(self.root / "t3"),
+                    coordinator="app", projects={"app": str(self.app)}, bindings={"app": "example-app"})
+        write(profile, json.dumps(data))
+        workflow = native / "workflows/wd-portfolio.ts"
+        self.call("./t3", "preflight")
+        self.call("./t3", "check-startup", ok=False)
+        self.assertFalse(workflow.exists())
+        self.call(*PYTHON, self.active / "wd-portfolio/install.py", profile)
+        original = workflow.read_bytes()
+        write(self.catalog / "skills/wd-portfolio/install.py", "raise SystemExit(31)")
+        self.call("./t3", "check-startup")
+        profile.unlink()
+        self.call("./t3", "check-startup", ok=False)
+        self.assertFalse(profile.exists())
+        for change in (dict(home=str(self.home)), dict(cli=sys.executable), dict(limit=1)):
+            with self.subTest(change=change):
+                changed = json.dumps(dict(data, **change))
+                write(profile, changed)
+                self.call("./t3", "check-startup", ok=False)
+                self.assertEqual(profile.read_text(), changed)
+                self.assertEqual(workflow.read_bytes(), original)
+        write(profile, json.dumps(data))
+        workflow.write_bytes(original + b"\n")
+        self.assertIn("different installed definition", self.call("./t3", "check-startup", ok=False).stderr)
+        self.assertEqual(workflow.read_bytes(), original + b"\n")
 
     def test_pass_through_loopback_and_environment(self):
         self.install()
@@ -298,6 +468,38 @@ class HostTests(unittest.TestCase):
         self.assertFalse(self.active.is_symlink())
         self.profile.chmod(0o644)
         self.admin("stage", ok=False)
+
+    def test_installed_feedback_survives_upgrade_and_rollback(self):
+        self.install()
+        self.env["HOME"] = str(self.home)
+        self.call("bash", self.home / ".agents/skills/wd-meta-skill-loop/scripts/msl", "init")
+        msl = self.home / ".meta-skill-loop/bin/msl"
+        name = "wd-pr-review"
+        original = self.pin
+        self.call(msl, "add", name)
+        self.call(msl, "feedback", "add", name, "-t", "Review scope", "--session", "none",
+                  input="Requested feedback: clarify the scope of review.\n")
+        self.call(msl, "link", name, ok=False)
+        self.admin("check")
+        entry, = (self.home / ".meta-skill-loop/skills" / name / "feedback").glob("*.md")
+        record = entry.read_text()
+        self.assertIn(f"version: {original}\n", record)
+        self.assertIn(f"source_path: ~/.wendao-skills/{original}/{name}\n", record)
+        self.assertRegex(record, r"content_sha256: [0-9a-f]{64}\n")
+
+        write(self.catalog / "skills" / name / "README.md", "second release")
+        self.record(self.catalog)
+        self.pin = self.git(self.catalog, "rev-parse", "HEAD")
+        self.admin("stage")
+        for pin in (self.pin, original):
+            self.pin = pin
+            write(self.root / "toolkit.commit", pin)
+            self.admin("bind")
+            self.assertIn("release changed", self.call(msl, "status", name, ok=False).stderr)
+            self.call("bash", self.home / ".agents/skills/wd-meta-skill-loop/scripts/msl", "init")
+            self.assertIn(pin, self.call(msl, "status", name).stdout)
+            self.admin("check")
+            self.assertEqual(entry.read_text(), record)
 
     def test_upgrade_and_rollback_only_committed_blobs(self):
         self.install()

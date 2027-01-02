@@ -45,6 +45,44 @@ After resolving the write error, repair each affected entry with
 `msl feedback mark <fb-id> applied --fixed-in vN` for a confirmed fix or
 `msl feedback mark <fb-id> open` for a confirmed undo.
 
+## Installer-managed releases
+
+An agent can sign in under one `HOME` and discover skills in another.
+Use the operator-approved discovery profile for each msl command only.
+For the T3 kit, with `ROOT` set to the approved host root, run
+
+```sh
+profile="$ROOT/.local/home"
+HOME="$profile" bash "$profile/.agents/skills/wd-meta-skill-loop/scripts/msl" init
+HOME="$profile" "$profile/.meta-skill-loop/bin/msl" add wd-context
+HOME="$profile" "$profile/.meta-skill-loop/bin/msl" status wd-context
+```
+
+Use explicit profile paths because the calling shell expands `~` and `$HOME`
+before it applies the override. Leave the provider's login, environment and
+credentials unchanged. Keep any `MSL_HOME` override private to that profile.
+
+After every kit release change, repeat `init` from the active installed
+script above before using the launcher. Existing registrations persist.
+Kit feedback requires msl 0.5.0 or later. **During a legacy rollback, do
+not run the old script, including init, or record feedback.** Resume after
+the installer restores a supported release and you repeat initialization.
+
+Register by name as above or pass `"$profile/.agents/skills/wd-context"` to
+`add`. The installer owns client links and release changes. Each feedback
+entry records the commit, release path and content fingerprint **at capture
+time**. If the behavior occurred earlier, describe that separately in the
+entry. Use `msl feedback list wd-context --all` for history. Status and capture
+check links and compare content with the first local observation of each
+commit. Status lists healthy registrations alongside errors and exits nonzero
+on drift. The installer verifies original contents and handles drift. Archive
+an old editable registration with `msl remove wd-context` before adding it again.
+
+Once you verify a fix in a deployed release, close the feedback with
+`msl feedback mark <id> applied`. Omit `--fixed-in` because only editable
+skills have local version tags. This updates the private record and keeps
+the original capture details.
+
 ## Checking and taking updates
 
 For a managed `skills-cli` skill, run `bash scripts/msl update <name> --check`

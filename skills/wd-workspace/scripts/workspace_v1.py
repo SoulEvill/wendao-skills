@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 
 
@@ -167,6 +168,59 @@ def _select(cfg, digest, changed, explicit, task):
     }
 
 
+def _outside_git(folder, label):
+    # Check for worktrees without following links or querying a knowledge source.
+    for directory in (folder, *folder.parents):
+        try:
+            (directory / ".git").lstat()
+        except FileNotFoundError:
+            continue
+        raise ValueError(f"Keep {label} outside Git checkouts")
+
+
+def _check_pin_parent(pin, env):
+    # Only the immediate operator directory may itself be a Git root.
+    _outside_git(pin.parent.parent, "the map pin")
+    marker = pin.parent / ".git"
+    try:
+        info = marker.lstat()
+    except FileNotFoundError:
+        return
+    if not stat.S_ISDIR(info.st_mode):
+        raise ValueError("Keep the map pin outside linked Git worktrees")
+
+    def git(*args):
+        return subprocess.check_output(
+            ["git", "--no-replace-objects", "-c", "core.fsmonitor=false",
+             "-C", str(pin.parent), "--git-dir=.git", *args],
+            env=dict(env, GIT_ALLOW_PROTOCOL="", GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0"),
+            stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10,
+        )
+
+    # Include staged deletions, but allow a newly initialized operator repository.
+    tree = ["--with-tree=HEAD"] if git("rev-parse", "--revs-only", "HEAD").strip() else []
+    if git("ls-files", "-z", *tree, "--", ":(literal,icase)" + pin.name):
+        raise ValueError("Keep the map pin untracked in the operator repository")
+
+
+def _map_pin(main, env):
+    """Only the operator's primary checkout layout can supply this optional pin."""
+    pin = main.parent / f"workspace.{main.name}.json.sha256"
+    try:
+        info = pin.lstat()
+    except FileNotFoundError:
+        return None
+    _check_pin_parent(pin, env)
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or os.name != "posix"
+            or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) not in (0o400, 0o600)):
+        raise ValueError("Expected an owner-only regular map pin without links")
+    with pin.open("rb") as stream:
+        raw = stream.read(66)
+    if not re.fullmatch(rb"[0-9a-f]{64}\n?", raw):
+        raise ValueError("Expected one lowercase SHA-256 map fingerprint")
+    return raw[:64].decode("ascii")
+
+
 def _binding(checkout, workspace=None, expect_map=None):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     out = subprocess.check_output(
@@ -215,7 +269,7 @@ def _binding(checkout, workspace=None, expect_map=None):
     if main in path.parents or current in path.parents:
         raise ValueError("Keep the workspace map outside product checkouts")
     rules, digest = inspect_map(path)
-    for approved in (expect_map, os.environ.get("CONTEXT_EXPECT_MAP")):
+    for approved in (_map_pin(main, env), expect_map, os.environ.get("CONTEXT_EXPECT_MAP")):
         if approved is not None and digest != approved:
             raise ValueError("Workspace fingerprint changed")
     if "checkout" in rules:
@@ -244,13 +298,7 @@ def _binding(checkout, workspace=None, expect_map=None):
             excluded.append(Path(os.path.normpath(path.parent / rules["source"]["git"])))
         if any(state.is_relative_to(root) for root in excluded):
             raise ValueError("Keep session state outside product and knowledge checkouts")
-        # Catch other worktrees without querying the knowledge source or following links.
-        for directory in (state, *state.parents):
-            try:
-                (directory / ".git").lstat()
-            except FileNotFoundError:
-                continue
-            raise ValueError("Keep session state outside Git checkouts")
+        _outside_git(state, "session state")
         if os.name == "posix" and (state.stat().st_uid != os.geteuid() or state.stat().st_mode & 0o077):
             raise ValueError("Use an owner-only session directory")
     return path, rules, digest

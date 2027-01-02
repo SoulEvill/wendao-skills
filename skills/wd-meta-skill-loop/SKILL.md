@@ -9,6 +9,13 @@ Record feedback only when requested. Change a skill only after the user approves
 the proposed edit. Keep private history and conversation copies in the current
 profile's `~/.meta-skill-loop/`. Never include them in a shared skill.
 
+If the agent signs in under a different `HOME`, use the approved skill
+discovery profile for msl only. For the T3 kit, set `profile="$ROOT/.local/home"`
+from the approved host root. Prefix initialization with `HOME="$profile"`
+and run each later command as `HOME="$profile" "$profile/.meta-skill-loop/bin/msl" …`.
+Use explicit profile paths throughout. Leave the provider login and credentials
+unchanged. See [the profile example](README.md#installer-managed-releases).
+
 Use the `scripts/msl` bundled with this installed skill. Resolve its path relative
 to this SKILL.md. Run `bash "<skill-directory>/scripts/msl" init` on first use in
 a session. Initialization preserves the existing workspace and points the launcher
@@ -17,6 +24,17 @@ blocks initialization, explain the requested access and stop.
 
 In the instructions below, `msl` means `~/.meta-skill-loop/bin/msl`. Run the
 commands for the user. Keep approval prompts enabled.
+
+**Installer releases are feedback-only.** After each kit release change, run
+`init` from the active installed script again. During rollback to a legacy
+release before msl 0.5.0, stop. Do not run the old script or log feedback.
+Register by name or installed path. For a
+`feedback-only` row, use `msl feedback list <name> --all` for history.
+After confirming a deployed fix, close the requested item with
+`msl feedback mark <id> applied` without `--fixed-in`.
+Never edit, link, refine or update these installations. Leave release changes
+and link repairs to the installer. The version workflow below applies to
+editable skills.
 
 **Versions work like git.** Changes in a skill folder are *live edits* until `msl keep` makes them the next version (v2, v3, …). `msl discard` throws them away; they're saved, and `msl restore` brings them back. A skill installed with the `skills` CLI also tracks the published *upstream* versions, and updates are merged into the user's version instead of overwriting it. Each skill has one real folder; other tool folders link to it, so an edit reaches every tool.
 
@@ -36,7 +54,7 @@ Read `references/contribute.md` in this skill's folder (usually `~/.agents/skill
 
 Run `msl status` and summarize it in a few lines: each skill's version (`v3*` means v3 plus live edits), open feedback, and state.
 - Every note under the table names the command that deals with it. Offer that command, and run it only when the user agrees.
-- Suggest "refine <skill>" when a skill has 2+ open entries.
+- Suggest "refine <skill>" when an editable skill has 2+ open entries.
 - If unmanaged skills are listed, offer to add them, once per conversation.
 - **Live edits** (`changed`): show `msl diff <name>`, then ask whether to keep or discard them. Before keeping, check `msl feedback list <name>`. If the edits address open entries, confirm with the user and add `--fixes fb-…,fb-…`.
 
@@ -44,7 +62,7 @@ Run `msl status` and summarize it in a few lines: each skill's version (`v3*` me
 
 1. Run `msl add` with no name. It lists installed skills; `new` means not managed yet.
 2. Confirm which to add. Suggest the ones the user actually uses, not every skill on disk.
-3. Run `msl add <name>` for each (or `msl add <path>` for a specific folder). The skill is not modified. msl reports the kind: `skills-cli` (installed by the `skills` CLI, so it has upstream updates) or `local` (everything else, including skills inside a git repo, whose pulls simply show up as changes to keep).
+3. Run `msl add <name>` for each (or `msl add <path>` for a specific folder). The skill is not modified. The kind is `feedback-only`, `skills-cli` (with upstream updates) or `local` (including skills in a Git repo).
 4. If msl says the skill is also a separate copy in another tool's folder, ask whether to link it so one edit reaches every tool: `msl link <name>`. The copy is set aside in `~/.meta-skill-loop/archive/`, not deleted.
 
 ## Versions: "show versions of pr-review", "what changed?", "compare v2 and v4"

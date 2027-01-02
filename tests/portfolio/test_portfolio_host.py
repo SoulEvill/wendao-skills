@@ -75,6 +75,61 @@ class Host(unittest.TestCase):
         with self.assertRaises(ValueError):
             install.write_once(self.path/"workflows/new.ts","conflict")
 
+    def test_default_workflows_still_render_v2(self):
+        source = install.definition({"Docs": "example"})
+        for name in ("wd-portfolio", "wd-assignment", "wd-pulse"):
+            self.assertEqual(source.count(f'workflow("{name}",{{version:2,'), 1)
+
+    def test_generation_changes_only_the_three_workflow_versions(self):
+        profile = dict(home=str(self.path), workflows=str(self.path / "workflows"),
+                       bindings={"Docs": "example"}, model="version:2,", pulse=True)
+        _, original = install.verify_definition(profile, required=False)
+        for generation in (1, 2, 999999):
+            _, rendered = install.verify_definition(dict(profile, workflowGeneration=generation), required=False)
+            expected = original
+            for name in ("wd-portfolio", "wd-assignment", "wd-pulse"):
+                header = f'workflow("{name}",{{version:'
+                expected = expected.replace(header + "2,", header + f"{generation}002,")
+            self.assertEqual(rendered, expected)
+
+    def test_public_versions_keep_their_own_digits(self):
+        source = Path(install.__file__).with_name("wd-portfolio.ts").read_text()
+        header = 'workflow("wd-pulse",{version:'
+        with patch.object(Path, "read_text", return_value=source.replace(header+"2,", header+"3,")):
+            rendered = install.definition({}, generation=1)
+            self.assertIn(header+"1003,", rendered)
+            self.assertEqual(rendered.count("{version:1002,"), 2)
+        for broken in (source.replace(header+"2,", header+"1000,"),
+                       source.replace('workflow("wd-pulse"', 'workflow("wd-assignment"')):
+            with patch.object(Path, "read_text", return_value=broken):
+                with self.assertRaisesRegex(ValueError, "public version"):
+                    install.definition({}, generation=1)
+
+    def test_invalid_generation_blocks_submission(self):
+        profile = dict(home=str(self.path), workflows=str(self.path / "workflows"),
+                       bindings={"Docs": "example"}, allowCliPayloads=True)
+        install.write_once(*install.verify_definition(profile, required=False))
+        with patch.object(wd, "call") as call:
+            for value in (None, True, False, 0, -1, 1.0, "1", [], {}, 1000000):
+                with self.subTest(value=value), self.assertRaisesRegex(ValueError, "workflowGeneration"):
+                    wd.start(dict(profile, workflowGeneration=value), "wd-pulse", {})
+            call.assert_not_called()
+
+    def test_profile_readers_reject_bad_generations_before_use(self):
+        profile = self.path / "profile.json"
+        for raw, error in [('null', 'workflowGeneration'), ('true', 'workflowGeneration'),
+                           ('1, "workflowGeneration": 2', 'Duplicate profile key')]:
+            profile.write_text('{"workflowGeneration": ' + raw + '}')
+            profile.chmod(0o600)
+            for command in ([install.__file__, "--check", profile], [install.__file__, profile],
+                            [wd.__file__, "--profile", profile, "pulse"]):
+                result = subprocess.run([sys.executable, "-IB", *command], cwd=self.path,
+                                        env={"HOME": str(self.path), "PATH": "/usr/bin:/bin"},
+                                        text=True, capture_output=True, timeout=10)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(error, result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+
     def test_installer_checks_disk_only_and_refuses_replacement(self):
         repo = self.path / "project"
         subprocess.run(["git", "init", "-q", repo], check=True)
@@ -98,14 +153,22 @@ class Host(unittest.TestCase):
         original = path.read_bytes()
         matched = invoke("--check")
         self.assertIn("matches on disk", matched.stdout)
-        profile.write_text(json.dumps(dict(config, limit=1)))
-        for args in (("--check",), ()):
-            conflict = invoke(*args)
-            self.assertNotEqual(conflict.returncode, 0)
-            self.assertIn("different installed definition", conflict.stderr)
-            self.assertEqual(path.read_bytes(), original)
+        for change in (dict(limit=1), dict(workflowGeneration=1)):
+            profile.write_text(json.dumps(dict(config, **change)))
+            for args in (("--check",), ()):
+                conflict = invoke(*args)
+                self.assertNotEqual(conflict.returncode, 0)
+                self.assertIn("different installed definition", conflict.stderr)
+                self.assertEqual(path.read_bytes(), original)
         for result in (installed, matched):
             self.assertIn("Server not checked", result.stdout)
+        path.rename(self.path / "saved.ts")
+        profile.write_text(json.dumps(dict(config, workflowGeneration=1, limit=1)))
+        self.assertIn("not installed", invoke("--check").stdout)
+        self.assertFalse(path.exists())
+        self.assertEqual(invoke().returncode, 0)
+        self.assertEqual(path.read_text().count("{version:1002,"), 3)
+        self.assertIn("matches on disk", invoke("--check").stdout)
 
     def test_scoped_and_payload_free(self):
         reply=dict(threadId="workflow:1",projectId="p",pendingRequestCount=1,
@@ -126,7 +189,8 @@ class Host(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing"):
                 wd.start(config, "wd-pulse", {})
             install.write_once(path, install.definition(config["bindings"]))
-            for change in (dict(limit=3), dict(pulse=True), dict(bindings={"Docs":"other"})):
+            for change in (dict(limit=3), dict(pulse=True), dict(bindings={"Docs":"other"}),
+                           dict(workflowGeneration=1)):
                 with self.assertRaisesRegex(ValueError, "different"):
                     wd.start({**config, **change}, "wd-pulse", {})
             call.assert_not_called()

@@ -13,7 +13,7 @@ import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills" / "wd-portfolio"))
-from install import definition, write_once
+from install import verify_definition, write_once
 
 T3 = os.environ.get("PORTFOLIO_TEST_T3")
 ITEM = dict(id="CASE-1", project="Example", initiative="Build", outcome="Measure drift", next="Read diff",
@@ -69,8 +69,9 @@ class Native(unittest.TestCase):
         (home/"workflows").mkdir()
         (home/"userdata/settings.json").write_text('{"workflowsEnabled":true,"defaultRuntimeMode":"approval-required"}')
         self.path = home / "workflows/wd-portfolio.ts"
-        self.settings = dict(projects={"Other":"other"}, pulse=True, view=str(self.tmp/"wd-portfolio-view.json"))
-        write_once(self.path, definition(**self.settings))
+        self.profile = dict(home=str(home), workflows=str(home/"workflows"), bindings={"Other":"other"},
+                            pulse=True, view=str(self.tmp/"wd-portfolio-view.json"))
+        write_once(*verify_definition(self.profile, required=False))
         self.env=dict(HOME=str(self.tmp),USER="pilot",PATH="/usr/bin:/bin",TMPDIR=str(self.tmp),
             T3CODE_HOME=str(home),T3CODE_WORKFLOWS=str(home/"workflows"),T3CODE_TELEMETRY_ENABLED="false",
             T3CODE_TELEMETRY_TIER="off",DO_NOT_TRACK="1",OTEL_SDK_DISABLED="true",
@@ -116,12 +117,27 @@ class Native(unittest.TestCase):
         run = self.wait_for(self.start_run(key, payload), "completed")
         self.assertEqual((run["version"], run["result"]), (version, expected))
 
+    def check_companions(self, key, version):
+        tick = dt.datetime.now(dt.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00","Z")
+        pulse = self.wait_for(self.start_run(key+"-pulse", {"scheduledAt":tick}, "wd-pulse"), "completed")
+        self.assertEqual((pulse["version"], pulse["result"]["held"]), (version, ["CASE-1"]))
+        unbound = dict(id="CASE-1", project="example", brief="Check", revision=1)
+        denied = self.wait_for(self.start_run(key+"-unbound", unbound, "wd-assignment"), "completed")
+        self.assertEqual((denied["version"], denied["result"]["ok"]), (version, False))
+
     def rehearse_upgrade(self, pending, before):
-        # Only this synthetic release changes wd-portfolio. Keep v1 store keys.
-        original = self.path.read_text()
-        header = 'workflow("wd-portfolio",{version:2,'
-        self.assertEqual(original.count(header), 1)
-        candidate = definition(**self.settings, limit=1).replace(header, header.replace(":2", ":3"))
+        candidate = dict(self.profile, workflowGeneration=1, limit=1)
+        saved = self.tmp / "original.ts"
+
+        def upgrade():
+            self.path.rename(saved)
+            write_once(*verify_definition(candidate, required=False))
+            verify_definition(candidate)
+
+        def restore():
+            self.path.unlink()
+            saved.rename(self.path)
+            verify_definition(self.profile)
 
         def decision(retired):
             run = self.call("show", pending["runId"])["run"]
@@ -136,10 +152,10 @@ class Native(unittest.TestCase):
                     for run in self.call("list", "--status", status, "--limit", "500")]
 
         # Deliberately violate the drain rule in the disposable home only.
-        self.path.write_text(candidate)
+        upgrade()
         with self.server():
             decision(retired=True)
-        self.path.write_text(original)
+        restore()
         with self.server():
             restored = decision(retired=False)
             self.assertEqual(drain_blockers(), [("waiting", pending["runId"])])
@@ -150,19 +166,20 @@ class Native(unittest.TestCase):
             self.assertEqual(drain_blockers(), [])
 
         # Change files only between server lifetimes. Probe with fresh keys.
-        self.path.write_text(candidate)
+        upgrade()
         with self.server():
-            self.check_limit("upgrade", 3, dict(ok=False, message="WIP limit"))
+            self.check_companions("upgrade", 1002)
+            self.check_limit("upgrade", 1002, dict(ok=False, message="WIP limit"))
             self.assertEqual(self.board(), before)
             rev = before["portfolio/v1/item/CASE-1"]["revision"]
             self.assertTrue(self.post("new-fact", op="report", id="CASE-1", revision=rev,
-                                      event="upgrade", summary="v3 evidence", thread="", link=""))
+                                      event="upgrade", summary="v1002 evidence", thread="", link=""))
             after = self.board()
             fact = "portfolio/v1/fact/CASE-1/upgrade"
-            self.assertEqual(after[fact]["summary"], "v3 evidence")
+            self.assertEqual(after[fact]["summary"], "v1002 evidence")
             self.assertEqual(after, {**before, fact: after[fact]})
             self.assertEqual(drain_blockers(), [])
-        self.path.write_text(original)
+        restore()
         return after
 
     def test_native(self):
@@ -196,22 +213,21 @@ class Native(unittest.TestCase):
             self.assertNotIn("patch",view.read_text())
             before=read()
             self.assertTrue(before[0]["value"]["held"])
-            tick=dt.datetime.now(dt.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00","Z")
-            self.assertEqual(self.run_native("pulse",{"scheduledAt":tick},"wd-pulse")["held"],["CASE-1"])
-            self.assertFalse(self.run_native("unbound",dict(id="CASE-1",project="example",brief="Check",revision=1),"wd-assignment")["ok"])
+            self.check_companions("before", 2)
             rev = before[0]["value"]["revision"]
             resume = dict(command=dict(op="resume", id="CASE-1", revision=rev))
             pending = self.wait_for(self.start_run("pending", resume), "waiting")
             self.assertFalse(pending["retired"])
             board = self.board()
             with self.assertRaisesRegex(ValueError, "different installed definition"):
-                write_once(self.path, definition(**self.settings, limit=1))
-            self.assertEqual(self.path.read_text(), definition(**self.settings))
+                verify_definition(dict(self.profile, workflowGeneration=1, limit=1), required=False)
+            verify_definition(self.profile)
         after = self.rehearse_upgrade(pending, board)
         with self.server():
             self.assertEqual(read(), before)
             self.assertEqual(self.board(), after)
             self.assertEqual(self.call("show", pending["runId"])["run"]["status"], "completed")
+            self.check_companions("rollback", 2)
             self.check_limit("rollback", 2, dict(ok=True, message="created 1"))
             self.assertEqual(self.board()["portfolio/v1/item/CASE-2"]["state"], "Active")
             retry = self.wait_for(self.start_run("resume", resume), "waiting")
