@@ -43,7 +43,7 @@ def main():
                    GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_ALLOW_PROTOCOL="file",
                    GIT_TERMINAL_PROMPT="0", PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1")
         check("catalog", python + ["scripts/validate_package.py"], r"^(Validated [1-9]\d* .+)$", env)
-        suites = [("package", "test*.py"), ("pr_review", "test*.py")]
+        suites = [("package", "test*.py"), ("pr_review", "test*.py"), ("deploy", "test*.py")]
         if args.portable:
             suites = [("package", "test_validate_package.py"), ("package", "test_portable.py")]
             # Use the same drift check as the full workspace suite.

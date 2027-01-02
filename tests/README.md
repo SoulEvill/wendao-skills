@@ -23,6 +23,14 @@ rerun the printed suite with `uv run --locked python -m unittest discover -s tes
 substituting `tests/pr_review` for review fixtures, or run `bash tests/meta_loop/run.sh`.
 Run `bash tests/package.sh` separately for the networked installer check.
 
+The [T3 host kit](../deploy/t3/README.md) tests use temporary homes, Git worktrees,
+the installed reader, a fake CLI and mocked Apple provisioning. Run them alone
+with `uv run --locked python -B -m unittest discover -s tests/deploy -v`.
+The full Linux CI job and manual macOS jobs include this suite. It checks
+that only the host and primary coordinator roots can use the status shortcut
+and that a linked checkout retains its read-only scope under either HOME.
+They do not exercise live providers, downloads, signatures or server changes.
+
 For just the native portfolio state and [upgrade rehearsal](../skills/wd-portfolio/README.md#change-a-workflow-and-roll-back),
 use an approved T3 0.1.18 executable and allow loopback on the test worker.
 

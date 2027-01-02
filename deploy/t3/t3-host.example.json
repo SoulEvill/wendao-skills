@@ -1,0 +1,19 @@
+{
+  "coordinator": "app",
+  "toolkit": "catalog",
+  "port": 4567,
+  "cli": "/opt/approved/bin/t3",
+  "path": ["/opt/approved/bin", "/usr/bin", "/bin"],
+  "workspaces": {
+    "app": {
+      "project": "example/app",
+      "cases": "routes.app.json",
+      "sha256": "REPLACE_WITH_APPROVED_APP_MAP_SHA256"
+    },
+    "catalog": {
+      "project": "example/catalog",
+      "cases": "routes.catalog.json",
+      "sha256": "REPLACE_WITH_APPROVED_CATALOG_MAP_SHA256"
+    }
+  }
+}
