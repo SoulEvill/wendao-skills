@@ -495,6 +495,8 @@ class HostTests(unittest.TestCase):
             self.pin = pin
             write(self.root / "toolkit.commit", pin)
             self.admin("bind")
+            self.assertIn("release changed", self.call(msl, "status", name, ok=False).stderr)
+            self.call("bash", self.home / ".agents/skills/wd-meta-skill-loop/scripts/msl", "init")
             self.assertIn(pin, self.call(msl, "status", name).stdout)
             self.admin("check")
             self.assertEqual(entry.read_text(), record)

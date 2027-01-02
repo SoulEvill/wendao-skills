@@ -55,7 +55,7 @@ Capture one piece of feedback about a skill as an entry, then get back to what t
    EOF
    ```
 
-   For `feedback-only` skills, msl records the active installer commit automatically. Stop on drift and leave repair to the installer. For editable skills, use `--version vN` to refer to an earlier version.
+   For `feedback-only` skills, msl records the release active when logging. If the issue occurred earlier, mention that in the body and include the earlier commit only if known. Stop on drift and leave repair to the installer. For editable skills, use `--version vN` to refer to an earlier version.
 
 5. **Confirm and continue.** Report the entry ID, skill and whether the command actually saved a conversation copy. If the user also wants the current task redone, do it now.
 

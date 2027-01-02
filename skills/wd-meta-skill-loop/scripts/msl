@@ -18,10 +18,12 @@
 set -euo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR 2>/dev/null || true
 
-MSL_VERSION="0.4.0"
+# msl-kit-feedback-v1
+MSL_VERSION="0.5.0"
 MSL_FORMAT=1
 MSL_HOME="${MSL_HOME:-$HOME/.meta-skill-loop}"
 KIT="$HOME/.wendao-skills"
+KIT_PIN=""
 TAB="$(printf '\t')"
 NL='
 '
@@ -253,7 +255,15 @@ lock_info() {
 # ---------------------------------------------------------- managed state ---
 
 skill_dir() { printf '%s\n' "$MSL_HOME/skills/$1"; }
-meta_file() { printf '%s\n' "$MSL_HOME/skills/$1/skill.yaml"; }
+# Older msl treats every skill.yaml as an editable Git worktree.
+meta_file() {
+  local dir="$MSL_HOME/skills/$1"
+  if [ "${2:-}" = feedback-only ] || [ -f "$dir/feedback-only.yaml" ]; then
+    printf '%s\n' "$dir/feedback-only.yaml"
+  else
+    printf '%s\n' "$dir/skill.yaml"
+  fi
+}
 is_managed() { [ -f "$(meta_file "$1")" ]; }
 require_managed() { is_managed "$1" || die "'$1' is not managed yet; add it with: msl add $1"; }
 meta_get() { field "$(meta_file "$1")" "$2"; }
@@ -269,7 +279,7 @@ meta_links() {
 managed_names() {
   local d
   for d in "$MSL_HOME"/skills/*/; do
-    [ -f "$d/skill.yaml" ] && basename "$d"
+    if [ -f "$d/skill.yaml" ] || [ -f "$d/feedback-only.yaml" ]; then basename "$d"; fi
   done
   return 0
 }
@@ -286,7 +296,7 @@ write_meta() { # name kind source_url source_path added path links...
       printf 'links:\n'
       for p in "$@"; do printf '  - %s\n' "$(tilde "$p")"; done
     fi
-  } > "$(meta_file "$name")"
+  } > "$(meta_file "$name" "$kind")"
 }
 
 source_of() { # name -> "url (path)" for display
@@ -331,6 +341,7 @@ kit_release() {
   local name="$1" pin dir p
   pin="$(readlink "$KIT/active" || true)"
   [[ "$pin" =~ ^[0-9a-f]{40}$ ]] || die "invalid installer release pointer for $name"
+  [ -z "$KIT_PIN" ] || [ "$pin" = "$KIT_PIN" ] || die "installer release changed. Run the installed scripts/msl init first."
   dir="$(abspath "$HOME")/.wendao-skills/$pin/$name"
   [ "$(abspath "$KIT/active/$name")" = "$dir" ] && [ -f "$dir/SKILL.md" ] &&
     [ ! -L "$dir/SKILL.md" ] && [ "$(fm_get "$dir/SKILL.md" name)" = "$name" ] ||
@@ -371,18 +382,28 @@ g() {
 # git in a pending-merge worktree
 gw() { local d="$1"; shift; git -C "$d" -c user.name=meta-skill-loop -c user.email=msl@localhost "$@"; }
 
-use_skill() {
-  local p
+select_skill() {
   require_managed "$1"
   PRIMARY="$(meta_path "$1")"
-  RELEASE=""
+  GD="$(skill_dir "$1")/git"
+}
+
+use_skill() {
+  select_skill "$1"
+  RELEASE="$(registration_release "$@")"
+}
+
+# Print only the installer commit. Editable registrations have no release.
+registration_release() {
+  local p pin
   if [ "$(meta_get "$1" kind)" = feedback-only ]; then
-    [ "${2:-}" = read ] || die "$1 is feedback-only. The installer owns its releases and links."
+    case "${2:-}" in read|status) ;; *) die "$1 is feedback-only. The installer owns its releases and links." ;; esac
     [ "$PRIMARY" = "$KIT/active/$1" ] || die "stale installer registration for $1"
-    RELEASE="$(kit_release "$1" "${3:-}")"
+    pin="$(kit_release "$1" "${3:-}")" || return 1
+    if [ "$2" = status ]; then kit_fingerprint "$1" "$pin" >/dev/null; fi
+    printf '%s\n' "$pin"
     return 0
   fi
-  GD="$(skill_dir "$1")/git"
   # Old registrations may point at a retired release, or an ordinary copy
   # may have become an installer link. Preflight all locations before any Git
   # checkout, relink or global installer call.
@@ -657,6 +678,45 @@ session_file() {
 }
 
 # ---------------------------------------------------------------- launcher ---
+# Check the physical installation before even creating the workspace lock.
+check_kit_profile() {
+  local src="${BASH_SOURCE[0]}" target dir profile
+  while [ -L "$src" ]; do
+    target="$(readlink "$src")"
+    case "$target" in /*) src="$target" ;; *) src="$(dirname "$src")/$target" ;; esac
+  done
+  dir="$(cd -P "$(dirname "$src")" && pwd -P)" || die "cannot locate msl"
+  case "$dir" in */.wendao-skills/*/wd-meta-skill-loop/scripts) ;; *) return 0 ;; esac
+  profile="${dir%/.wendao-skills/*}"
+  [ "$HOME" -ef "$profile" ] || die "use the approved skill profile HOME for msl only. Leave provider login unchanged."
+  KIT_PIN="${dir%/wd-meta-skill-loop/scripts}"
+  KIT_PIN="${KIT_PIN##*/}"
+  [[ "$KIT_PIN" =~ ^[0-9a-f]{40}$ ]] && [ "$(readlink "$KIT/active")" = "$KIT_PIN" ] ||
+    die "inactive installer release. Run init from the active installed skill."
+  case "$1" in init|version|--version|help|-h|--help) return 0 ;; esac
+  [ "$(cat "$MSL_HOME/bin/msl" 2>/dev/null || true)" = "$(kit_launcher)" ] ||
+    die "release changed. Run the installed scripts/msl init first."
+}
+
+# Check compatibility without executing a rolled-back script. Execute the
+# checked physical path so a concurrent switch cannot substitute older code.
+kit_launcher() {
+  printf '#!/usr/bin/env bash\nprofile=%q\npin=%s\n' "$(abspath "$HOME")" "$KIT_PIN"
+  cat <<'EOF'
+if [ ! "$HOME" -ef "$profile" ]; then
+  echo "msl: use the approved skill profile HOME for msl only. Leave provider login unchanged." >&2
+  exit 1
+fi
+kit="$profile/.wendao-skills"
+script="$kit/$pin/wd-meta-skill-loop/scripts/msl"
+if [ "$(readlink "$kit/active")" != "$pin" ] || ! grep -Fxq '# msl-kit-feedback-v1' "$script"; then
+  echo "msl: release changed or incompatible. No feedback on legacy releases. Run the supported installed scripts/msl init first." >&2
+  exit 1
+fi
+exec "${MSL_BASH:-bash}" "$script" "$@"
+EOF
+}
+
 # ~/.meta-skill-loop/bin/msl is a tiny launcher, not a copy: it runs the msl inside
 # the installed meta-skill-loop skill, so updating the skill (skills CLI,
 # git pull) updates msl too. Rewritten whenever it's out of date.
@@ -676,10 +736,13 @@ EOF
 
 ensure_launcher() {
   local hub want
-  hub="$(abspath "$(dirname "$0")/..")" || return 0
-  [ -f "$hub/SKILL.md" ] || return 0   # only when running from inside the skill
-  if kit_path "$hub"; then hub="$KIT/active/wd-meta-skill-loop"; fi
-  want="$(launcher_text "$hub")"
+  if [ -n "$KIT_PIN" ]; then
+    want="$(kit_launcher)"
+  else
+    hub="$(abspath "$(dirname "$0")/..")" || return 0
+    [ -f "$hub/SKILL.md" ] || return 0   # only when running from inside the skill
+    want="$(launcher_text "$hub")"
+  fi
   if [ "$(cat "$MSL_HOME/bin/msl" 2>/dev/null || true)" != "$want" ]; then
     mkdir -p "$MSL_HOME/bin"
     printf '%s\n' "$want" > "$MSL_HOME/bin/msl"
@@ -704,6 +767,7 @@ never push it anywhere public.
 
     workspace.yaml                   format version, and this workspace's id (used in feedback ids)
     skills/<name>/skill.yaml         the skill's folder, where else it's linked from, its source
+    skills/<name>/feedback-only.yaml installer-owned skill registration
     skills/<name>/git/               its versions: branch "mine" (what runs), "upstream" (as published)
     skills/<name>/feedback/          one file per feedback entry
     sessions/                        copies of the conversations feedback was logged in
@@ -953,7 +1017,7 @@ EOF
 }
 
 cmd_status() {
-  local name state ver lives links unmanaged=0 rows=0 notes=""
+  local name kind state ver lives links unmanaged=0 rows=0 notes="" failed=0
   if [ $# -gt 0 ]; then
     is_managed "$1" || { printf "'%s' is not managed; add it with: msl add %s\n" "$1" "$1"; return 1; }
   fi
@@ -961,9 +1025,15 @@ cmd_status() {
   for name in $(managed_names | tr '\n' ' '); do
     [ $# -eq 0 ] || [ "$1" = "$name" ] || continue
     rows=$((rows + 1))
-    use_skill "$name" read
-    if [ -n "$RELEASE" ]; then
-      printf '%-24s %-10s %s %-5s %-9s %s\n' "$name" feedback-only "$RELEASE" \
+    select_skill "$name"
+    kind="$(meta_get "$name" kind)"
+    if ! ver="$(registration_release "$name" status 2>&1)"; then
+      printf '%-24s %-10s %-8s %-5s %-9s %s\n' "$name" "$kind" - - error "${ver#msl: }"
+      failed=1
+      continue
+    fi
+    if [ "$kind" = feedback-only ]; then
+      printf '%-24s %-10s %s %-5s %-9s %s\n' "$name" feedback-only "$ver" \
         "$(count_open "$name")" read-only "$(tilde "$PRIMARY")"
       continue
     fi
@@ -974,7 +1044,7 @@ cmd_status() {
     lives="$(tilde "$PRIMARY")"
     links="$(meta_links "$name" | grep -c . || true)"
     [ "$links" = 0 ] || lives="$lives (+$links)"
-    printf '%-24s %-10s %-8s %-5s %-9s %s\n' "$name" "$(meta_get "$name" kind)" "$ver" \
+    printf '%-24s %-10s %-8s %-5s %-9s %s\n' "$name" "$kind" "$ver" \
       "$(count_open "$name")" "$state" "$lives"
     notes="$notes$(status_notes "$name" "$state")
 "
@@ -992,7 +1062,7 @@ EOF
     [ "$unmanaged" = 0 ] || printf '\n%s installed skill folder(s) not managed yet: msl add\n' "$unmanaged"
     leftover_notes
   fi
-  return 0
+  return "$failed"
 }
 
 cmd_path() { use_skill "${1:?usage: msl path <name>}" read; printf '%s\n' "$PRIMARY"; }
@@ -1547,6 +1617,7 @@ EOF
 
 main() {
   local cmd="${1:-help}"
+  check_kit_profile "$cmd"
   [ $# -eq 0 ] || shift
   case "$cmd" in
     init|add|link|remove|status|path|feedback|diff|keep|discard|restore|history|revert|rollback|update|git) ;;

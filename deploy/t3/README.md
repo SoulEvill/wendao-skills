@@ -214,6 +214,13 @@ Stop on failure. Ordinary launch does not run this extra check.
 
 ### Upgrade and recover
 
+* Pause [feedback](../../skills/wd-meta-skill-loop/README.md) before switching
+  releases in either direction. After binding and checking a release with
+  managed feedback support, run
+  `HOME="$ROOT/.local/home" bash "$ROOT/.local/home/.agents/skills/wd-meta-skill-loop/scripts/msl" init`
+  as the profile owner before resuming. Leave provider logins unchanged.
+  If rolling back to a release without that support, keep feedback paused.
+  Never initialize or run its older `msl` against the feedback workspace.
 * Stage the new approved pair, update the pin, then bind and check again.
   Keep the symlinks in place. While a new full SHA awaits bind, direct CLI
   commands such as `./t3 thread list --json` continue through the verified

@@ -16,6 +16,7 @@ export PATH="$HOME/bin:$PATH"
 hub="$HOME/.wendao-skills"
 one=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 two=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+legacy=cccccccccccccccccccccccccccccccccccccccc
 name=wd-context
 loop=wd-meta-skill-loop
 # Leave an editable registration behind to exercise a later kit takeover.
@@ -34,6 +35,9 @@ for pin in "$one" "$two"; do
   sed "s/^MSL_VERSION=.*/MSL_VERSION=$pin/" "$tool" > "$hub/$pin/$loop/scripts/msl"
   chmod -R a-w "$hub/$pin"
 done
+# A legacy launcher target must never run, even for a version probe.
+mkdir -p "$hub/$legacy/$loop/scripts"
+printf '#!/bin/sh\ntouch "$HOME/legacy-ran"\n' > "$hub/$legacy/$loop/scripts/msl"
 ln -s "$one" "$hub/active"
 for client in .agents .cursor .claude; do
   mkdir -p "$client/skills"
@@ -41,8 +45,9 @@ for client in .agents .cursor .claude; do
     ln -s "../../.wendao-skills/active/$s" "$client/skills/$s"
   done
 done
-msl() { "$BASH" "$HOME/.meta-skill-loop/bin/msl" "$@"; }
-"$BASH" ".agents/skills/$loop/scripts/msl" init >/dev/null
+installed="$HOME/.agents/skills/$loop/scripts/msl"
+msl() { "$BASH" "${MSL_HOME:-$HOME/.meta-skill-loop}/bin/msl" "$@"; }
+"$BASH" "$installed" init >/dev/null
 mkdir .agents/skills/editable
 echo original > .agents/skills/editable/SKILL.md
 msl add editable
@@ -51,13 +56,14 @@ msl keep editable -m change
 msl add "$name"
 state="$HOME/.meta-skill-loop/skills/$name"
 test ! -e "$state/git"
-grep -Fx "path: ~/.wendao-skills/active/$name" "$state/skill.yaml"
+test ! -e "$state/skill.yaml"
+grep -Fx "path: ~/.wendao-skills/active/$name" "$state/feedback-only.yaml"
 refuse() {
   if "$@" <<<evidence > "$root/output" 2>&1; then
     echo "unexpected success: $*" >&2
     exit 1
   fi
-  grep -Eq 'feedback-only|installer|active installed path|MSL_HOME' "$root/output" || {
+  grep -Eq 'feedback-only|installer|active installed path|MSL_HOME|profile HOME|installed.*init' "$root/output" || {
     cat "$root/output" >&2
     exit 1
   }
@@ -87,6 +93,12 @@ cp -R "$hub" "$root/before"
   profile="$HOME"
   export HOME="$root/login"
   mkdir "$HOME"
+  refuse "$BASH" "$installed" init
+  ln -s "$installed" "$root/alias"
+  refuse "$BASH" "$root/alias" init
+  refuse "$BASH" "$hub/$one/$loop/scripts/msl" add "$name"
+  refuse "$profile/.meta-skill-loop/bin/msl" feedback add "$name" -t wrong
+  test -z "$(ls -A "$HOME")"
   HOME="$profile" bash "$profile/.agents/skills/$loop/scripts/msl" init
   HOME="$profile" "$profile/.meta-skill-loop/bin/msl" status "$name" | grep -F "$one"
   test "$HOME" = "$root/login"
@@ -99,9 +111,25 @@ msl add ".claude/skills/$loop"
 test ! -e "$HOME/.meta-skill-loop/skills/$loop/git"
 msl feedback add "$loop" -t self <<<evidence
 intact "$one"
-# Prove the launcher itself follows active even while the old release exists.
+# No legacy discovery, fallback or launcher rewrite during a rollback.
 test "$(msl version)" = "$one"
+cp .meta-skill-loop/bin/msl "$root/launcher"
+# Check the capability guard independently of the active pointer comparison.
+mv "$hub/$one" "$hub/supported"
+mv "$hub/$legacy" "$hub/$one"
+refuse msl version
+mv "$hub/$one" "$hub/$legacy"
+mv "$hub/supported" "$hub/$one"
+ln -sfn "$legacy" "$hub/active"
+refuse msl feedback add "$name" -t legacy
+test ! -e "$HOME/legacy-ran"
+cmp "$root/launcher" .meta-skill-loop/bin/msl
+records=("$state"/feedback/*.md)
+test "${#records[@]}" = 1
 ln -sfn "$two" "$hub/active"
+refuse msl status "$name"
+refuse "$BASH" "$installed" feedback add "$name" -t before-init
+"$BASH" "$installed" init
 test "$(msl version)" = "$two"
 msl feedback add "$loop" -t upgraded <<<evidence | grep -F "$two"
 msl status "$name" | grep -F "feedback-only" | grep -F "$two"
@@ -122,6 +150,8 @@ for mode in --check --no-fetch --apply --abort --take-upstream; do
 done
 intact "$two"
 ln -sfn "$one" "$hub/active"
+refuse msl feedback add "$name" -t before-init
+"$BASH" "$installed" init
 test "$(msl version)" = "$one"
 capture "$name" "$one"
 refuse msl feedback add "$hub/$two/$name" -t retired
@@ -142,11 +172,21 @@ ln -sfn "$one" "$hub/active"
 test "$(msl feedback list "$name" | grep -c '^status: open$')" = 3
 chmod u+w "$hub/$one/$name/SKILL.md"
 echo drift >> "$hub/$one/$name/SKILL.md"
+refuse msl status "$name"
+refuse msl status
+test "$(grep -c "^$name .*error" "$root/output")" = 1
+grep "^$loop .*read-only" "$root/output"
+grep '^editable .*clean' "$root/output"
 refuse msl feedback add "$name" -t drift
 grep -Fx drift "$hub/$one/$name/SKILL.md"
 cp "$root/before/$one/$name/SKILL.md" "$hub/$one/$name/"
 chmod a-w "$hub/$one/$name/SKILL.md"
-MSL_HOME="$hub/active/$name/private" refuse msl init
+id="$(awk '/^id: / { print $2 }' "$root/first")"
+refuse msl feedback mark "$id" applied --fixed-in v1
+msl feedback mark "$id" applied
+grep -Fx 'status: applied' "$state/feedback/$id.md"
+test "$(msl feedback list "$name" | grep -c '^status: open$')" = 2
+MSL_HOME="$hub/active/$name/private" refuse "$BASH" "$installed" init
 intact "$one"
 
 # Recreate stale copy metadata in a different profile without a same-name
@@ -181,6 +221,7 @@ intact "$one"
 msl remove "$name"
 refuse msl add "$hub/$two/$name"
 export MSL_HOME="$root/stale"
+"$BASH" "$installed" init
 state="$MSL_HOME/skills/$name"
 refuse msl update "$name" --check
 refuse msl update "$name"

@@ -62,13 +62,26 @@ Use explicit profile paths because the calling shell expands `~` and `$HOME`
 before it applies the override. Leave the provider's login, environment and
 credentials unchanged. Keep any `MSL_HOME` override private to that profile.
 
+After every kit release change, repeat `init` from the active installed
+script above before using the launcher. Existing registrations persist.
+Kit feedback requires msl 0.5.0 or later. **During a legacy rollback, do
+not run the old script, including init, or record feedback.** Resume after
+the installer restores a supported release and you repeat initialization.
+
 Register by name as above or pass `"$profile/.agents/skills/wd-context"` to
 `add`. The installer owns client links and release changes. Each feedback
-entry keeps the active commit, release path and content fingerprint across
-upgrades and rollbacks. Use `msl feedback list wd-context --all` for history.
-If the links or previously seen contents drift,
-have the installer verify the deployment. For an old editable registration,
-archive it with `msl remove wd-context` before registering again.
+entry records the commit, release path and content fingerprint **at capture
+time**. If the behavior occurred earlier, describe that separately in the
+entry. Use `msl feedback list wd-context --all` for history. Status and capture
+check links and compare content with the first local observation of each
+commit. Status lists healthy registrations alongside errors and exits nonzero
+on drift. The installer verifies original contents and handles drift. Archive
+an old editable registration with `msl remove wd-context` before adding it again.
+
+Once you verify a fix in a deployed release, close the feedback with
+`msl feedback mark <id> applied`. Omit `--fixed-in` because only editable
+skills have local version tags. This updates the private record and keeps
+the original capture details.
 
 ## Checking and taking updates
 

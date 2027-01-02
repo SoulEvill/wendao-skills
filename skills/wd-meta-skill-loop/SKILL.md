@@ -25,8 +25,13 @@ blocks initialization, explain the requested access and stop.
 In the instructions below, `msl` means `~/.meta-skill-loop/bin/msl`. Run the
 commands for the user. Keep approval prompts enabled.
 
-**Installer releases are feedback-only.** Register by name or installed path. For a
+**Installer releases are feedback-only.** After each kit release change, run
+`init` from the active installed script again. During rollback to a legacy
+release before msl 0.5.0, stop. Do not run the old script or log feedback.
+Register by name or installed path. For a
 `feedback-only` row, use `msl feedback list <name> --all` for history.
+After confirming a deployed fix, close the requested item with
+`msl feedback mark <id> applied` without `--fixed-in`.
 Never edit, link, refine or update these installations. Leave release changes
 and link repairs to the installer. The version workflow below applies to
 editable skills.
