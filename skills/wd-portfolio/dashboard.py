@@ -62,14 +62,14 @@ _ROLES = {"prHead": "PR head", "reviewed": "Reviewed", "ci": "CI", "tested": "Te
 # Compare within one observation. A squash creates a new commit, outside the PR checks.
 _COMPARE = {
     "reviewed": ("prHead",),
-    "ci": ("prHead",),
-    "tested": ("prHead", "ci"),
-    "reported": ("prHead", "ci", "tested"),
-    "passed": ("prHead", "ci", "tested", "reported"),
+    "ci": ("prHead", "reviewed"),
+    "tested": ("prHead", "reviewed", "ci"),
+    "reported": ("prHead", "reviewed", "ci", "tested"),
+    "passed": ("prHead", "reviewed", "ci", "tested", "reported"),
     "installed": ("squash",),
 }
-_BASELINES = {"prHead": "PR head", "ci": "CI revision", "tested": "tested revision",
-              "reported": "reported revision", "squash": "squash merge"}
+_BASELINES = {"prHead": "PR head", "reviewed": "reviewed revision", "ci": "CI revision",
+              "tested": "tested revision", "reported": "reported revision", "squash": "squash merge"}
 
 
 def _revisions(summary):

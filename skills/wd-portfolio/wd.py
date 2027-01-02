@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
@@ -21,6 +22,7 @@ else:
     import dashboard, observe, views, exchange, install
 
 ROOT = "portfolio/v1/"
+ITEM_ID = re.compile(r"[A-Z][A-Z0-9-]{0,30}-[1-9][0-9]{0,10}")
 STATES = ("Decision","Active","Review","Waiting","Ready","Inbox","Parked","Done")
 
 
@@ -251,6 +253,18 @@ def summary(view):
     return "\n".join(lines)
 
 
+def valid_view_items(rows):
+    if not isinstance(rows, list) or not rows:
+        return False
+    seen = set()
+    for row in rows:
+        key = row.get("id") if isinstance(row, dict) else None
+        if not isinstance(key, str) or not ITEM_ID.fullmatch(key) or key in seen:
+            return False
+        seen.add(key)
+    return True
+
+
 def private_view(config):
     path=Path(config["view"])
     if path.resolve()!=path or path.stat().st_mode & 0o077:
@@ -305,8 +319,7 @@ def main():
             raise ValueError("Unverified reporting thread")
         if config.get("allowWorkerReports") is not True:
             raise ValueError("Return evidence to the coordinator")
-        import re
-        if not re.fullmatch(r"[A-Z][A-Z0-9-]{0,30}-[1-9][0-9]{0,10}",cmd["id"]):
+        if not ITEM_ID.fullmatch(cmd["id"]):
             raise ValueError("Invalid assignment ID")
         target=ROOT+"item/"+cmd["id"]
         matches=[e["value"] for e in call(config,"store","list",target) if e["key"]==target]
@@ -350,8 +363,7 @@ def main():
                     age = dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(stamp)
                     rows = projection["items"]
                     if (type(projection["version"]) is int and projection["version"] == 1
-                            and isinstance(rows, list) and rows and -60 <= age.total_seconds() <= 7*3600
-                            and all(isinstance(row, dict) and row.get("id") for row in rows)):
+                            and -60 <= age.total_seconds() <= 7*3600 and valid_view_items(rows)):
                         v["viewGeneratedAt"] = stamp
             except (OSError, KeyError, ValueError, TypeError, AttributeError, RuntimeError, OverflowError):
                 pass  # Missing or unusable projection. The dashboard shows Unknown.

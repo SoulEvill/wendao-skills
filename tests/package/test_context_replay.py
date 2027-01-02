@@ -53,6 +53,11 @@ def decide(packet, mode):
     if mode in ("relevance", "combined"):
         if not remaining(packet["base"]):
             if packet["installed"] and remaining(packet["installed"]):
+                base, head = packet["base"], packet["head"]
+                blob = packet["artifacts"][base].get("blob")
+                if (packet.get("merged_as") != base or not blob
+                        or blob != packet["artifacts"][head].get("blob")):
+                    return ["uncertain", ["installation"], "verify integration"]
                 return ["landed", ["installation"], "report installation gap"]
             return ["obsolete", [], "report base fix"]
         if (peer and peer["issue"] == issue["id"] and peer["state"] == "open"
@@ -153,6 +158,27 @@ class ContextReplay(unittest.TestCase):
             self.assertEqual(decide(packet, mode), ["uncertain", None, "recover handoff"])
         with self.assertRaises(ValueError):
             grade({}, {"01": []})
+
+    def test_installation_gap_alone_does_not_prove_integration(self):
+        packet = packets(self.app, "10")["10"]
+        base = packet["base"]
+        artifacts = packet["artifacts"]
+        missing = packet.copy()
+        del missing["merged_as"]
+        variants = {
+            "absent": missing,
+            "null": dict(packet, merged_as=None),
+            "unrelated": dict(packet, merged_as=packet["installed"]),
+            "head instead of squash": dict(packet, merged_as=packet["head"]),
+        }
+        for blob in (None, artifacts[packet["installed"]]["blob"]):
+            changed = dict(artifacts[base], blob=blob)
+            variants[f"base blob {blob}"] = dict(packet, artifacts={**artifacts, base: changed})
+        for mode in ("relevance", "combined"):
+            self.assertEqual(decide(packet, mode), ["landed", ["installation"], "report installation gap"])
+            for name, variant in variants.items():
+                with self.subTest(mode=mode, evidence=name):
+                    self.assertEqual(decide(variant, mode), ["uncertain", ["installation"], "verify integration"])
 
     def test_single_blind_packet(self):
         raw = subprocess.check_output([sys.executable, "-IB", str(DATA / "replay.py"), "10"],

@@ -99,6 +99,19 @@ class FreshnessTests(unittest.TestCase):
         self.assertIn("reported revision mismatch",
                       export(report(f"WD-REV1 reported={HEAD} passed={OTHER}")).html)
 
+    def test_reviewed_revision_without_a_pr_head(self):
+        for key in ("ci", "tested", "reported", "passed"):
+            with self.subTest(key=key):
+                result = " ciResult=passed" if key == "ci" else ""
+                html = export(report(f"WD-REV1 reviewed={HEAD} {key}={OTHER}{result}")).html
+                self.assertIn("Revision mismatch", html.split("</summary>")[0])
+                self.assertIn("reviewed revision mismatch", html)
+                self.assertIn("<dt>PR head</dt><dd>Unknown</dd>", html)
+        matching = report(f"WD-REV1 reviewed={HEAD} ci={HEAD} ciResult=passed "
+                          f"tested={HEAD} reported={HEAD} passed={HEAD} squash={MERGE} installed={MERGE}")
+        separate = dict(report(f"WD-REV1 ci={OTHER} ciResult=passed"), id="other")
+        self.assertNotIn("mismatch", export(matching, separate).html.lower())
+
     def test_no_revision_inference_from_legacy_text_or_local_checkout(self):
         data = snapshot(work("A-2", "Done", evidence=[report("CI passed on " + HEAD)]))
         data.update(roadmap=[])
@@ -185,6 +198,22 @@ class HtmlCommandTests(unittest.TestCase):
                 html = self.html()
                 self.assertIn(stamp, html)
                 self.assertIn("21m 37s older than snapshot", html)
+
+    def test_html_requires_unique_workflow_item_ids(self):
+        def export_ids(*ids):
+            rows = [dict(id=key) for key in ids]
+            self.view.write_text(json.dumps(dict(self.projected, items=rows)))
+            return self.html()
+
+        longest = "A" + "B" * 30 + "-12345678901"
+        self.assertIn(VIEW, export_ids("A-2", "DOC-V2-3", longest))
+        for invalid in ("A-2", True, 1, {"key": "A-3"}, ["A-3"], " ", " A-3", "A-3\n",
+                        "bad", "a-3", "A-0", "A-03", "A" + longest, longest + "2"):
+            with self.subTest(invalid=invalid):
+                html = export_ids("A-2", invalid)
+                self.assertIn("Management view · Unknown", html)
+                self.assertNotIn(VIEW, html)
+                self.assertIn("Confirm scope", html)
 
     def test_missing_unsafe_stale_or_invalid_projection_preserves_export(self):
         def check():
