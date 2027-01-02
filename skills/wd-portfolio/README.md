@@ -9,6 +9,8 @@ on Jira, a particular repository host, a personal account or mobile connectivity
 Use uv and Python 3.11+ from this skill folder. Keep inputs and results private.
 
 - [Catch up since a checkpoint](catchup.md) with `uv run --offline catchup.py --since "$SINCE" < snapshot.json`. Use a saved `wd.py snapshot` and an owner-supplied timestamp with a time zone.
+- [Compare decisions, holds and work in progress with thread activity](pressure.md) using `uv run --offline pressure.py < snapshot.json`.
+- [Find missing or conflicting targets](coverage.md) using `uv run --offline coverage.py < snapshot.json`. Include closed items.
 - [Check intake](intake.md) for duplicate outcomes and ambiguous project names with `uv run --offline intake.py --snapshot snapshot.json < candidate.json`.
 - [Check readiness](ready.md) against a full snapshot, confirmed owner availability, prerequisites and the global work limit.
 - [Find overlapping or stalled writers](writers.md) with `uv run --offline writers.py --stall-seconds 900 < inventory.json`. Choose a threshold appropriate to the work.
