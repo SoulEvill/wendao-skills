@@ -4,6 +4,14 @@ Version 1 records, version 2 workflow definitions by default. Tested on T3 Code 
 Use the portable folder with a separate approved profile per server. No dependency
 on Jira, a particular repository host, a personal account or mobile connectivity.
 
+## Offline checks
+
+Use uv and Python 3.11+ from this skill folder. Keep inputs and results private.
+
+- [Catch up since a checkpoint](catchup.md) with `uv run --offline catchup.py --since "$SINCE" < snapshot.json`. Use a saved `wd.py snapshot` and an owner-supplied timestamp with a time zone.
+- [Check a cross-agent handoff](pickup.md) against a fresh workspace check, the receiving checkout and the coordinator's independent writer inventory. A match reserves no work.
+- [Check GitHub Actions results](checks.md) against a pinned PR head. Specify the workflow, event and required jobs for each saved observation.
+
 ## What happens when a profile changes
 
 `install.py --check` distinguishes a missing file from a matching definition
